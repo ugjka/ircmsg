@@ -542,10 +542,34 @@ func TestParseMessage_Tags(t *testing.T) {
 				Params:  []string{"*", "hello there"},
 			},
 		},
+		{
+			raw:    "@;a=1; PING x",
+			parsed: &Message{Tags: Tags{"a": "1"}, Command: "PING", Params: []string{"x"}},
+		},
 		{raw: "@id=123 "},                    // nothing after the tags
 		{raw: "@id=123 :nick"},               // no space after the prefix
 		{raw: "@id=123 : PRIVMSG #chan :hi"}, // empty prefix
+		{raw: "@; PING x"},                   // only empty tags
 	})
+}
+
+func TestParseTags(t *testing.T) {
+	tests := []struct {
+		raw  string
+		tags Tags
+	}{
+		{`k=a\bc`, Tags{"k": "abc"}},            // unknown escape: the backslash is dropped
+		{`k=abc\`, Tags{"k": "abc"}},            // lone backslash at the end is dropped
+		{`k=a\\sb`, Tags{"k": `a\sb`}},          // escaped backslash, then a plain 's'
+		{`k=\:\s\r\n\\`, Tags{"k": "; \r\n\\"}}, // every defined escape
+		{"a=1;;b=2;", Tags{"a": "1", "b": "2"}}, // empty tags are skipped
+		{"=1;a", Tags{"a": ""}},                 // so is a tag with no key
+	}
+	for _, test := range tests {
+		if got := ParseTags(test.raw); !reflect.DeepEqual(got, test.tags) {
+			t.Errorf("ParseTags(%q) = %#v, want %#v", test.raw, got, test.tags)
+		}
+	}
 }
 
 func TestParseMessage_Spaces(t *testing.T) {

@@ -25,8 +25,8 @@ const (
 var (
 	// Tag values must escape these characters, which would otherwise end the
 	// tag, the tags section or the line. A backslash escapes itself.
-	tagEscaper   = strings.NewReplacer("\\", "\\\\", ";", "\\:", " ", "\\s", "\r", "\\r", "\n", "\\n")
-	tagUnescaper = strings.NewReplacer("\\\\", "\\", "\\:", ";", "\\s", " ", "\\r", "\r", "\\n", "\n")
+	// unescapeTagValue reverses this.
+	tagEscaper = strings.NewReplacer("\\", "\\\\", ";", "\\:", " ", "\\s", "\r", "\\r", "\n", "\\n")
 )
 
 func cutsetFunc(r rune) bool {
@@ -54,7 +54,7 @@ func ParseTags(raw string) (t Tags) {
 	for _, val := range tags {
 		tagParts := strings.SplitN(val, string(tagsEquals), 2)
 		// Tag must at least contain a key
-		if len(tagParts) < 1 {
+		if tagParts[0] == "" {
 			continue
 		}
 
@@ -65,10 +65,45 @@ func ParseTags(raw string) (t Tags) {
 		}
 
 		// Only the value is escaped, never the key
-		t[tagParts[0]] = tagUnescaper.Replace(tagParts[1])
+		t[tagParts[0]] = unescapeTagValue(tagParts[1])
 	}
 
 	return t
+}
+
+// unescapeTagValue decodes an escaped tag value. As the IRCv3 spec requires, a
+// backslash before any other character is dropped, and so is a lone backslash
+// at the end.
+func unescapeTagValue(v string) string {
+	if strings.IndexByte(v, '\\') < 0 {
+		return v
+	}
+
+	var b strings.Builder
+	b.Grow(len(v))
+	for i := 0; i < len(v); i++ {
+		if v[i] != '\\' {
+			b.WriteByte(v[i])
+			continue
+		}
+		i++
+		if i == len(v) {
+			break
+		}
+		switch v[i] {
+		case ':':
+			b.WriteByte(';')
+		case 's':
+			b.WriteByte(' ')
+		case 'r':
+			b.WriteByte('\r')
+		case 'n':
+			b.WriteByte('\n')
+		default:
+			b.WriteByte(v[i]) // "\\" and unknown escapes
+		}
+	}
+	return b.String()
 }
 
 // GetTag checks whether a tag with the given key exists. The boolean return value indicates whether a value was found
@@ -293,6 +328,11 @@ func ParseMessage(raw string) (m *Message) {
 		}
 
 		m.Tags = ParseTags(raw[1:k])
+		// Nor may they all be empty, as in "@;"
+		if len(m.Tags) == 0 {
+			return nil
+		}
+
 		// Skip the spaces at the end of the tags
 		k = skipSpaces(raw, k)
 
