@@ -1,21 +1,39 @@
 # Go **IRC** message parser package
 
-[![GoDoc](https://godoc.org/github.com/ugjka/ircmsg?status.svg)](https://godoc.org/github.com/ugjka/ircmsg)
+[![Go Reference](https://pkg.go.dev/badge/github.com/ugjka/ircmsg.svg)](https://pkg.go.dev/github.com/ugjka/ircmsg)
 
-## Message
+Parses and encodes IRC messages (RFC 1459 and 2812), including [IRCv3 message tags](https://ircv3.net/specs/extensions/message-tags).
 
-The [Message][] and [Prefix][] types provide translation to and from IRC message format.
+## Parsing
 
 ```go
-// Parse the IRC-encoded data and stores the result in a new struct.
-message := ircmsg.ParseMessage(raw)
+msg := ircmsg.ParseMessage(line)
+if msg == nil {
+	return // not a valid IRC message
+}
+fmt.Println(msg.Command, msg.Params)
 
-// Returns the IRC encoding of the message.
-raw = message.String()
+if t, ok := msg.GetTag("time"); ok {
+	fmt.Println("sent at", t)
+}
 ```
 
-[message]: https://godoc.org/github.com/ugjka/ircmsg#Message "Message type documentation"
-[prefix]: https://godoc.org/github.com/ugjka/ircmsg#Prefix "Prefix type documentation"
+`ParseMessage` returns nil for a line it can't parse. A message without a prefix has a nil `Prefix`, so check `msg.Prefix != nil` before reading `msg.Name`, `msg.User` or `msg.Host`.
+
+## Sending
+
+```go
+msg := &ircmsg.Message{
+	Command: "PRIVMSG",
+	Params:  []string{channel, text},
+}
+if err := msg.Validate(); err != nil {
+	return err
+}
+fmt.Fprintf(conn, "%s\r\n", msg)
+```
+
+`String` and `Bytes` don't add the line ending, and they never fail. They remove CR, LF and NUL, so a value can't inject a second command, and they cut the message to at most 510 bytes, not counting tags. Anything else invalid is sent as it is, such as a space in a parameter before the last one, and that can change what the receiver reads. Call `Validate` before sending a message built from user input.
 
 ## Warning
 
