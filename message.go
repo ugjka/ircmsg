@@ -387,9 +387,8 @@ func (m *Message) Len() (length int) {
 func (m *Message) Bytes() []byte {
 	buffer := new(bytes.Buffer)
 
-	// Message tags
+	// Message tags (writeTo adds the leading '@')
 	if m.Tags != nil {
-		buffer.WriteByte(tags)
 		m.Tags.writeTo(buffer)
 		buffer.WriteByte(space)
 	}

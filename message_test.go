@@ -480,8 +480,9 @@ func TestParseMessage(t *testing.T) {
 	}
 }
 
-// Tagged messages have their own table because messageTests also drives the
-// String and Len tests, which don't handle tags correctly yet.
+// Tagged messages have their own table: messageTests compares exact String
+// output, which can't work for several tags since their order is random, and
+// its Len test ignores tags.
 func TestParseMessage_Tags(t *testing.T) {
 	tests := [...]struct {
 		raw    string
@@ -504,6 +505,15 @@ func TestParseMessage_Tags(t *testing.T) {
 				Params:  []string{"srv"},
 			},
 		},
+		{
+			raw: `@a=1;b=x\sy;c :srv NOTICE * :hello there`,
+			parsed: &Message{
+				Tags:    Tags{"a": "1", "b": "x y", "c": ""},
+				Prefix:  &Prefix{Name: "srv"},
+				Command: "NOTICE",
+				Params:  []string{"*", "hello there"},
+			},
+		},
 		{raw: "@id=123 "},                    // nothing after the tags
 		{raw: "@id=123 :nick"},               // no space after the prefix
 		{raw: "@id=123 : PRIVMSG #chan :hi"}, // empty prefix
@@ -514,6 +524,18 @@ func TestParseMessage_Tags(t *testing.T) {
 		if !reflect.DeepEqual(p, test.parsed) {
 			t.Errorf("Failed to parse %q:", test.raw)
 			t.Logf("Output: %#v", p)
+			t.Logf("Expected: %#v", test.parsed)
+			continue
+		}
+		if p == nil {
+			continue
+		}
+
+		// Encoding and parsing again must give the same message.
+		s := p.String()
+		if again := ParseMessage(s); !reflect.DeepEqual(again, test.parsed) {
+			t.Errorf("Failed to round trip %q, encoded as %q:", test.raw, s)
+			t.Logf("Output: %#v", again)
 			t.Logf("Expected: %#v", test.parsed)
 		}
 	}
