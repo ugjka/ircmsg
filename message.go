@@ -23,7 +23,10 @@ const (
 )
 
 var (
-	tagEscapeReplacer = strings.NewReplacer("\\:", ";", "\\s", " ", "\\r", "\r", "\\n", "\n")
+	// Tag values must escape these characters, which would otherwise end the
+	// tag, the tags section or the line. A backslash escapes itself.
+	tagEscaper   = strings.NewReplacer("\\", "\\\\", ";", "\\:", " ", "\\s", "\r", "\\r", "\n", "\\n")
+	tagUnescaper = strings.NewReplacer("\\\\", "\\", "\\:", ";", "\\s", " ", "\\r", "\r", "\\n", "\n")
 )
 
 func cutsetFunc(r rune) bool {
@@ -49,8 +52,7 @@ func ParseTags(raw string) (t Tags) {
 	tags := strings.Split(raw, string(tagsSeparator))
 
 	for _, val := range tags {
-		replacedVal := tagEscapeReplacer.Replace(val)
-		tagParts := strings.SplitN(replacedVal, string(tagsEquals), 2)
+		tagParts := strings.SplitN(val, string(tagsEquals), 2)
 		// Tag must at least contain a key
 		if len(tagParts) < 1 {
 			continue
@@ -62,7 +64,8 @@ func ParseTags(raw string) (t Tags) {
 			continue
 		}
 
-		t[tagParts[0]] = tagParts[1]
+		// Only the value is escaped, never the key
+		t[tagParts[0]] = tagUnescaper.Replace(tagParts[1])
 	}
 
 	return t
@@ -89,7 +92,7 @@ func (t Tags) writeTo(buffer *bytes.Buffer) {
 		buffer.WriteString(k)
 		if v != "" {
 			buffer.WriteByte(tagsEquals)
-			buffer.WriteString(v)
+			buffer.WriteString(tagEscaper.Replace(v))
 		}
 		if i != mapLen-1 {
 			buffer.WriteByte(tagsSeparator)

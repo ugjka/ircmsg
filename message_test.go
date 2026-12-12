@@ -7,6 +7,7 @@ package ircmsg
 import (
 	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -515,6 +516,27 @@ func TestParseMessage_Tags(t *testing.T) {
 			t.Logf("Output: %#v", p)
 			t.Logf("Expected: %#v", test.parsed)
 		}
+	}
+}
+
+func TestTags_Escaping(t *testing.T) {
+	// Values are escaped on output.
+	if s := (Tags{"k": "a; b\\"}).String(); s != `@k=a\:\sb\\` {
+		t.Errorf("Failed to escape tag value: got %q, want %q", s, `@k=a\:\sb\\`)
+	}
+
+	// Every escaped character survives a round trip, including a literal
+	// backslash followed by 's'.
+	in := Tags{"a": "semi; space\r\nback\\slash \\s", "b": "plain"}
+	if out := ParseTags(in.String()[1:]); !reflect.DeepEqual(out, in) {
+		t.Errorf("Tag round trip failed: got %#v, want %#v", out, in)
+	}
+
+	// Escaped CR/LF in a value or a key must never reach the output as a
+	// real line break, or re-sending the message would inject a command.
+	m := ParseMessage(`@x=a\r\nQUIT\s:pwned;y\r\n=1 PRIVMSG #chan :hi`)
+	if s := m.String(); strings.ContainsAny(s, "\r\n") {
+		t.Errorf("Line break in re-encoded message: %q", s)
 	}
 }
 
