@@ -117,23 +117,36 @@ func (t Tags) GetTag(key string) (string, bool) {
 	return "", false
 }
 
+// writable reports whether t holds any tag that writeTo would write.
+func (t Tags) writable() bool {
+	for k := range t {
+		if k != "" {
+			return true
+		}
+	}
+	return false
+}
+
 // writeTo is an utility function to write the tags list to a bytes.Buffer.
+// Tags with an empty key are skipped, since they can't be parsed back.
 func (t Tags) writeTo(buffer *bytes.Buffer) {
 	buffer.WriteByte(tags)
 
-	i := 0
-	mapLen := len(t)
+	first := true
 	for k, v := range t {
+		if k == "" {
+			continue
+		}
+		if !first {
+			buffer.WriteByte(tagsSeparator)
+		}
+		first = false
+
 		buffer.WriteString(k)
 		if v != "" {
 			buffer.WriteByte(tagsEquals)
 			buffer.WriteString(tagEscaper.Replace(v))
 		}
-		if i != mapLen-1 {
-			buffer.WriteByte(tagsSeparator)
-		}
-
-		i++
 	}
 }
 
@@ -415,7 +428,7 @@ func ParseMessage(raw string) (m *Message) {
 // enforce, so it can be larger than len(m.String()).
 func (m *Message) Len() (length int) {
 
-	if m.Tags != nil {
+	if m.Tags.writable() {
 		// Include tags, escaped as Bytes writes them, and trailing space
 		length = len(m.Tags.Bytes()) + 1
 	}
@@ -450,8 +463,9 @@ func (m *Message) Len() (length int) {
 func (m *Message) Bytes() []byte {
 	buffer := new(bytes.Buffer)
 
-	// Message tags (writeTo adds the leading '@')
-	if m.Tags != nil {
+	// Message tags (writeTo adds the leading '@'), unless there are none to
+	// write: a lone '@' can't be parsed
+	if m.Tags.writable() {
 		m.Tags.writeTo(buffer)
 		buffer.WriteByte(space)
 	}

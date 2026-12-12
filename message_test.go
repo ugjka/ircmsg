@@ -668,6 +668,36 @@ func TestMessage_LengthLimit(t *testing.T) {
 	}
 }
 
+func TestMessage_EmptyTags(t *testing.T) {
+	tests := []struct {
+		tags Tags
+		want string
+	}{
+		{Tags{}, "PING x"},
+		{Tags{"": ""}, "PING x"},
+		{Tags{"": "v"}, "PING x"},
+		{Tags{"": "", "a": "1"}, "@a=1 PING x"},
+	}
+	for _, test := range tests {
+		m := &Message{Tags: test.tags, Command: "PING", Params: []string{"x"}}
+		if s := m.String(); s != test.want {
+			t.Errorf("Tags %#v: String() = %q, want %q", test.tags, s, test.want)
+		}
+		if n := m.Len(); n != len(test.want) {
+			t.Errorf("Tags %#v: Len() = %d, want %d", test.tags, n, len(test.want))
+		}
+	}
+
+	// With several tags, skipping the empty key must not leave a stray
+	// separator. Map order is random, so try several times.
+	m := &Message{Tags: Tags{"a": "1", "": "", "b": "2"}, Command: "PING"}
+	for i := 0; i < 20; i++ {
+		if s := m.String(); len(s) != len("@a=1;b=2 PING") {
+			t.Fatalf("Stray separator in %q", s)
+		}
+	}
+}
+
 // -----
 // MESSAGE DECODE -> ENCODE
 // -----
