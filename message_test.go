@@ -370,6 +370,10 @@ func TestPrefix_String(t *testing.T) {
 			t.Logf("Output: %s", s)
 			t.Logf("Expected: %s", test.rawPrefix)
 		}
+
+		if b := string(test.parsed.Prefix.Bytes()); b != test.rawPrefix {
+			t.Errorf("Failed to convert prefix %d to bytes: got %q, want %q", i, b, test.rawPrefix)
+		}
 	}
 }
 
@@ -711,6 +715,97 @@ func TestMessage_EmptyTags(t *testing.T) {
 	for i := 0; i < 20; i++ {
 		if s := m.String(); len(s) != len("@a=1;b=2 PING") {
 			t.Fatalf("Stray separator in %q", s)
+		}
+	}
+}
+
+func TestMessage_UnsafeChars(t *testing.T) {
+	tests := []struct {
+		msg  *Message
+		want string
+	}{
+		{
+			// A line break in a param must not start a second command.
+			msg:  &Message{Command: "PRIVMSG", Params: []string{"#chan", "hi\r\nQUIT :bye"}},
+			want: "PRIVMSG #chan :hiQUIT :bye",
+		},
+		{
+			// The colon is decided after stripping, so ":x" stays ":x".
+			msg:  &Message{Command: "PRIVMSG", Params: []string{"#chan", "\x00:x"}},
+			want: "PRIVMSG #chan ::x",
+		},
+		{
+			msg: &Message{
+				Prefix:  &Prefix{Name: "ni\rck", Host: "ho\nst"},
+				Command: "PRI\x00VMSG",
+				Params:  []string{"#ch\r\nan", "hi"},
+			},
+			want: ":nick@host PRIVMSG #chan hi",
+		},
+		{
+			// Keys lose CR, LF and NUL; values lose NUL and escape CR and LF.
+			msg:  &Message{Tags: Tags{"a\r\n": "x\x00\r\ny"}, Command: "PING", Params: []string{"srv"}},
+			want: `@a=x\r\ny PING srv`,
+		},
+		{
+			// A key with nothing left is skipped like an empty one.
+			msg:  &Message{Tags: Tags{"\r\n": "v"}, Command: "PING", Params: []string{"srv"}},
+			want: "PING srv",
+		},
+	}
+	for _, test := range tests {
+		if s := test.msg.String(); s != test.want {
+			t.Errorf("String() = %q, want %q", s, test.want)
+		}
+		if n := test.msg.Len(); n != len(test.want) {
+			t.Errorf("Len() = %d, want %d for %q", n, len(test.want), test.want)
+		}
+	}
+}
+
+func TestMessage_Validate(t *testing.T) {
+	// Each test changes one thing in a valid message.
+	valid := func() *Message {
+		return &Message{
+			Tags:    Tags{"time": "12:00", "msg": "a b;c\r\n"}, // escaped, so fine
+			Prefix:  &Prefix{Name: "nick", User: "user", Host: "host"},
+			Command: "PRIVMSG",
+			Params:  []string{"#chan", ":-) hello there"},
+		}
+	}
+	tests := []struct {
+		name  string
+		edit  func(m *Message)
+		valid bool
+	}{
+		{"unchanged", func(m *Message) {}, true},
+		{"no tags or prefix", func(m *Message) { m.Tags, m.Prefix = nil, nil }, true},
+		{"numeric command", func(m *Message) { m.Command = "001" }, true},
+		{"empty last param", func(m *Message) { m.Params = []string{"#chan", ""} }, true},
+		{"empty command", func(m *Message) { m.Command = "" }, false},
+		{"space in command", func(m *Message) { m.Command = "PRIV MSG" }, false},
+		{"letters and digits in command", func(m *Message) { m.Command = "P1NG" }, false},
+		{"four-digit numeric", func(m *Message) { m.Command = "0001" }, false},
+		{"empty prefix name", func(m *Message) { m.Prefix.Name = "" }, false},
+		{"space in prefix", func(m *Message) { m.Prefix.Host = "ho st" }, false},
+		{"CR in prefix", func(m *Message) { m.Prefix.User = "us\rer" }, false},
+		{"'@' in prefix user", func(m *Message) { m.Prefix.User = "u@x" }, false},
+		{"whole mask in prefix name", func(m *Message) { m.Prefix = &Prefix{Name: "nick!user@host"} }, false},
+		{"empty middle param", func(m *Message) { m.Params = []string{"", "x"} }, false},
+		{"space in middle param", func(m *Message) { m.Params = []string{"two words", "x"} }, false},
+		{"middle param starts with a colon", func(m *Message) { m.Params = []string{":x", "y"} }, false},
+		{"LF in last param", func(m *Message) { m.Params = []string{"#chan", "hi\nQUIT"} }, false},
+		{"empty tag key", func(m *Message) { m.Tags[""] = "x" }, false},
+		{"space in tag key", func(m *Message) { m.Tags["a b"] = "x" }, false},
+		{"NUL in tag value", func(m *Message) { m.Tags["k"] = "a\x00b" }, false},
+		{"over the length limit", func(m *Message) { m.Params[1] = strings.Repeat("x", 500) }, false},
+		{"tags over their limit", func(m *Message) { m.Tags["big"] = strings.Repeat("x", 8191) }, false},
+	}
+	for _, test := range tests {
+		m := valid()
+		test.edit(m)
+		if err := m.Validate(); (err == nil) != test.valid {
+			t.Errorf("%s: Validate() = %v, want valid: %v", test.name, err, test.valid)
 		}
 	}
 }

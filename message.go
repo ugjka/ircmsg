@@ -6,6 +6,7 @@ package ircmsg
 
 import (
 	"bytes"
+	"fmt"
 	"strings"
 )
 
@@ -19,7 +20,13 @@ const (
 	prefixHost    byte = 0x40 // Hostname
 	space         byte = 0x20 // Separator
 
-	maxLength = 510 // Maximum length without tags is 512 - 2 for the line endings.
+	maxLength     = 510  // Maximum length without tags is 512 - 2 for the line endings.
+	maxTagsLength = 8191 // Maximum length of the tags, '@' and trailing space included (IRCv3).
+
+	// Characters that can't appear anywhere in a message: CR and LF end the
+	// line, so they would let a value inject another command, and NUL isn't
+	// allowed at all.
+	unsafeChars = "\r\n\x00"
 )
 
 var (
@@ -27,6 +34,10 @@ var (
 	// tag, the tags section or the line. A backslash escapes itself.
 	// unescapeTagValue reverses this.
 	tagEscaper = strings.NewReplacer("\\", "\\\\", ";", "\\:", " ", "\\s", "\r", "\\r", "\n", "\\n")
+
+	// unsafeStripper removes unsafeChars. It works on bytes, so text that isn't
+	// valid UTF-8 passes through unchanged.
+	unsafeStripper = strings.NewReplacer("\r", "", "\n", "", "\x00", "")
 )
 
 func cutsetFunc(r rune) bool {
@@ -120,7 +131,7 @@ func (t Tags) GetTag(key string) (string, bool) {
 // writable reports whether t holds any tag that writeTo would write.
 func (t Tags) writable() bool {
 	for k := range t {
-		if k != "" {
+		if unsafeStripper.Replace(k) != "" {
 			return true
 		}
 	}
@@ -128,12 +139,15 @@ func (t Tags) writable() bool {
 }
 
 // writeTo is an utility function to write the tags list to a bytes.Buffer.
-// Tags with an empty key are skipped, since they can't be parsed back.
+// CR, LF and NUL are removed from keys, and NUL from values, where CR and LF
+// are escaped. Tags whose key is then empty are skipped, since they can't be
+// parsed back.
 func (t Tags) writeTo(buffer *bytes.Buffer) {
 	buffer.WriteByte(tags)
 
 	first := true
 	for k, v := range t {
+		k = unsafeStripper.Replace(k)
 		if k == "" {
 			continue
 		}
@@ -145,7 +159,7 @@ func (t Tags) writeTo(buffer *bytes.Buffer) {
 		buffer.WriteString(k)
 		if v != "" {
 			buffer.WriteByte(tagsEquals)
-			buffer.WriteString(tagEscaper.Replace(v))
+			buffer.WriteString(unsafeStripper.Replace(tagEscaper.Replace(v)))
 		}
 	}
 }
@@ -234,9 +248,7 @@ func (p *Prefix) Bytes() []byte {
 	if p == nil {
 		return nil
 	}
-	buffer := new(bytes.Buffer)
-	p.writeTo(buffer)
-	return buffer.Bytes()
+	return []byte(p.String())
 }
 
 // String returns a string representation of this prefix, or "" for a nil
@@ -270,15 +282,16 @@ func (p *Prefix) IsServer() bool {
 }
 
 // writeTo is an utility function to write the prefix to the bytes.Buffer in Message.String().
+// CR, LF and NUL are removed.
 func (p *Prefix) writeTo(buffer *bytes.Buffer) {
-	buffer.WriteString(p.Name)
+	buffer.WriteString(unsafeStripper.Replace(p.Name))
 	if len(p.User) > 0 {
 		buffer.WriteByte(prefixUser)
-		buffer.WriteString(p.User)
+		buffer.WriteString(unsafeStripper.Replace(p.User))
 	}
 	if len(p.Host) > 0 {
 		buffer.WriteByte(prefixHost)
-		buffer.WriteString(p.Host)
+		buffer.WriteString(unsafeStripper.Replace(p.Host))
 	}
 	return
 }
@@ -443,32 +456,9 @@ func ParseMessage(raw string) (m *Message) {
 // Len calculates the length of the string representation of this message,
 // tags included. It does not apply the length limit that Bytes and String
 // enforce, so it can be larger than len(m.String()).
-func (m *Message) Len() (length int) {
-
-	if m.Tags.writable() {
-		// Include tags, escaped as Bytes writes them, and trailing space
-		length = len(m.Tags.Bytes()) + 1
-	}
-
-	if m.Prefix != nil {
-		length = length + m.Prefix.Len() + 2 // Include prefix and trailing space
-	}
-
-	length = length + len(m.Command)
-
-	if len(m.Params) > 0 {
-		length = length + len(m.Params)
-		for _, param := range m.Params {
-			length = length + len(param)
-		}
-
-		if trailing := m.Trailing(); len(trailing) < 1 || strings.Contains(trailing, " ") || trailing[0] == ':' {
-			// Add one for the colon in the trailing parameter
-			length++
-		}
-	}
-
-	return
+func (m *Message) Len() int {
+	out, _ := m.encode()
+	return len(out)
 }
 
 // Bytes returns a []byte representation of this message.
@@ -477,7 +467,30 @@ func (m *Message) Len() (length int) {
 // in length. This method forces that limit by discarding any characters
 // exceeding the length limit. Message tags don't count toward it: IRCv3 gives
 // them a separate limit of 8191 bytes, which this method does not enforce.
+//
+// CR, LF and NUL are removed, since they would end the line early or aren't
+// allowed (in tag values, CR and LF are escaped instead). Other invalid values,
+// such as a middle parameter containing a space, are written as they are. Use
+// Validate to check a message before sending it.
 func (m *Message) Bytes() []byte {
+	out, start := m.encode()
+
+	// We need the limit the buffer length.
+	if len(out)-start > maxLength {
+		out = out[:start+maxLength]
+	}
+
+	return out
+}
+
+// String returns a string representation of this message, encoded as by Bytes.
+func (m *Message) String() string {
+	return string(m.Bytes())
+}
+
+// encode writes the message without applying the length limit. It returns the
+// bytes and the index where the part after the tags begins.
+func (m *Message) encode() ([]byte, int) {
 	buffer := new(bytes.Buffer)
 
 	// Message tags (writeTo adds the leading '@'), unless there are none to
@@ -498,37 +511,88 @@ func (m *Message) Bytes() []byte {
 	}
 
 	// Command is required
-	buffer.WriteString(m.Command)
+	buffer.WriteString(unsafeStripper.Replace(m.Command))
 
 	// Space separated list of arguments
 	if len(m.Params) > 1 {
-		buffer.WriteByte(space)
-		buffer.WriteString(strings.Join(m.Params[:len(m.Params)-1], string(space)))
+		for _, param := range m.Params[:len(m.Params)-1] {
+			buffer.WriteByte(space)
+			buffer.WriteString(unsafeStripper.Replace(param))
+		}
 	}
 
 	if len(m.Params) > 0 {
 		buffer.WriteByte(space)
-		trailing := m.Trailing()
+		// Strip first: removing characters can change whether a colon is needed
+		trailing := unsafeStripper.Replace(m.Trailing())
 		if len(trailing) < 1 || strings.Contains(trailing, " ") || trailing[0] == ':' {
 			buffer.WriteByte(prefix)
 		}
 		buffer.WriteString(trailing)
 	}
 
-	// We need the limit the buffer length.
-	if buffer.Len()-start > maxLength {
-		buffer.Truncate(start + maxLength)
-	}
-
-	return buffer.Bytes()
+	return buffer.Bytes(), start
 }
 
-// String returns a string representation of this message.
+// Validate checks that m can be sent as it is. Bytes and String never fail:
+// they remove CR, LF and NUL, skip tags with an empty key, cut the message at
+// the length limit, and write other invalid values as they are. So a message
+// that fails Validate may arrive changed or be misread.
 //
-// As noted in rfc2812 section 2.3, messages should not exceed 512 characters
-// in length. This method forces that limit by discarding any characters
-// exceeding the length limit. Message tags don't count toward it: IRCv3 gives
-// them a separate limit of 8191 bytes, which this method does not enforce.
-func (m *Message) String() string {
-	return string(m.Bytes())
+// The prefix must be split into its parts, as ParsePrefix does: a Name that
+// holds a whole "nick!user@host" is rejected.
+func (m *Message) Validate() error {
+	for k, v := range m.Tags {
+		if k == "" || strings.ContainsAny(k, "=; "+unsafeChars) {
+			return fmt.Errorf("ircmsg: invalid tag key %q", k)
+		}
+		if strings.IndexByte(v, 0) >= 0 {
+			return fmt.Errorf("ircmsg: NUL in the value of tag %q", k)
+		}
+	}
+
+	if p := m.Prefix; p != nil {
+		// '!' and '@' separate the parts, so inside one they shift the rest
+		if p.Name == "" || strings.ContainsAny(p.Name+p.User+p.Host, " !@"+unsafeChars) {
+			return fmt.Errorf("ircmsg: invalid prefix %q", p.String())
+		}
+	}
+
+	if !validCommand(m.Command) {
+		return fmt.Errorf("ircmsg: invalid command %q", m.Command)
+	}
+
+	for i, param := range m.Params {
+		middle := i < len(m.Params)-1
+		if strings.ContainsAny(param, unsafeChars) ||
+			middle && (param == "" || param[0] == ':' || strings.IndexByte(param, space) >= 0) {
+			return fmt.Errorf("ircmsg: invalid parameter %d: %q", i, param)
+		}
+	}
+
+	out, start := m.encode()
+	if start > maxTagsLength {
+		return fmt.Errorf("ircmsg: tags are %d bytes, over the %d-byte limit", start, maxTagsLength)
+	}
+	if n := len(out) - start; n > maxLength {
+		return fmt.Errorf("ircmsg: message is %d bytes, over the %d-byte limit", n, maxLength)
+	}
+	return nil
+}
+
+// validCommand reports whether c is a command as RFC 1459 defines it: one or
+// more letters, or three digits.
+func validCommand(c string) bool {
+	letters, digits := 0, 0
+	for i := 0; i < len(c); i++ {
+		switch {
+		case 'a' <= c[i] && c[i] <= 'z', 'A' <= c[i] && c[i] <= 'Z':
+			letters++
+		case '0' <= c[i] && c[i] <= '9':
+			digits++
+		default:
+			return false
+		}
+	}
+	return letters > 0 && digits == 0 || letters == 0 && digits == 3
 }
