@@ -1,0 +1,187 @@
+//go:build go1.18
+// +build go1.18
+
+// Use of this source code is governed by the MIT license.
+
+package ircmsg
+
+import (
+	"reflect"
+	"strings"
+	"testing"
+	"unicode/utf8"
+)
+
+// These fuzz tests need Go 1.18 or later. Plain "go test" runs their seed
+// inputs as regular tests; "go test -fuzz=FuzzName" searches for new failures.
+
+// FuzzParseMessage checks that parsing never panics, that every message it
+// accepts has a usable command, and that Len and String agree.
+func FuzzParseMessage(f *testing.F) {
+	for _, s := range []string{
+		"PING :x",
+		"@a=b :n!u@h PRIVMSG #c :hi there",
+		":nick  PRIVMSG #c :hi",
+		"  @a  :n  X",
+		`@k=a\sb;c PING srv`,
+		"CMD a  b :c d",
+		"@a=b ",
+		"@a=b :nick",
+		":nick ",
+		"   ",
+	} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, raw string) {
+		m := ParseMessage(raw)
+		if m == nil {
+			return
+		}
+		if m.Command == "" || strings.Contains(m.Command, " ") {
+			t.Fatalf("bad command %q from %q", m.Command, raw)
+		}
+
+		full, start := m.encode()
+		out := m.String()
+		if m.Len() != len(full) || !strings.HasPrefix(string(full), out) {
+			t.Fatalf("Len()=%d, String()=%q, full encoding %q", m.Len(), out, full)
+		}
+		// String only cuts the part after the tags, to at most maxLength
+		// bytes and at most 3 fewer, so as not to split a character.
+		if rest := len(out) - start; len(full)-start <= maxLength && len(out) != len(full) ||
+			len(full)-start > maxLength && (rest > maxLength || rest <= maxLength-utf8.UTFMax) {
+			t.Fatalf("cut to %d bytes after the tags from %d", rest, len(full)-start)
+		}
+
+		ParseMessage(out)
+	})
+}
+
+// FuzzTagValue checks that any tag value survives encoding and decoding, apart
+// from NUL, which is removed, and that the encoding never holds a character
+// that would end the tag, the tags section or the line.
+func FuzzTagValue(f *testing.F) {
+	for _, s := range []string{"", "a; b\\", "\\s", "x\r\ny", "\\\\:", "=;=", "trailing\\", "a\x00b"} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, v string) {
+		enc := Tags{"k": v}.String()
+		if strings.ContainsAny(enc[1:], "; "+unsafeChars) {
+			t.Fatalf("unsafe encoding of %q: %q", v, enc)
+		}
+		want := strings.ReplaceAll(v, "\x00", "")
+		if got := ParseTags(enc[1:])["k"]; got != want {
+			t.Fatalf("round trip %q -> %q -> %q", v, enc, got)
+		}
+	})
+}
+
+// FuzzParseTags checks that decoding never yields an empty key, and that the
+// decoded tags survive encoding and decoding again, apart from NUL in values,
+// which is removed.
+func FuzzParseTags(f *testing.F) {
+	for _, s := range []string{"a=1;;b=2;", "=1;a", `k=a\bc\`, `k=\:\s\r\n\\`, ";", "a=b=c", "0=\x00"} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, raw string) {
+		tags := ParseTags(raw)
+		if _, ok := tags[""]; ok {
+			t.Fatalf("empty key from %q", raw)
+		}
+		// Keys aren't escaped, so skip those that couldn't be written as they are.
+		for k := range tags {
+			if strings.ContainsAny(k, "=; "+unsafeChars) {
+				return
+			}
+		}
+		if len(tags) == 0 {
+			return
+		}
+		want := Tags{}
+		for k, v := range tags {
+			want[k] = strings.ReplaceAll(v, "\x00", "")
+		}
+		if again := ParseTags(tags.String()[1:]); !reflect.DeepEqual(again, want) {
+			t.Fatalf("round trip of %q: %#v -> %q -> %#v", raw, tags, tags.String(), again)
+		}
+	})
+}
+
+// FuzzValidate builds messages from arbitrary parts. The output must never
+// hold CR, LF or NUL, and a message that passes Validate must parse back to
+// exactly what was sent.
+func FuzzValidate(f *testing.F) {
+	f.Add("time", "12:00", "nick", "user", "host", "PRIVMSG", "#chan", "hello there")
+	f.Add("", "", "", "", "", "001", "me", ":)")
+	f.Add("a", "x\r\ny", "srv", "", "", "ping", "x", "")
+	f.Add("k", "\x00", "ni ck", "u", "h", "P1NG", ":x", "a\nb")
+	f.Add("0", "0", "0", "@", "0", "A", "0", "0") // '@' in the user once passed Validate
+	f.Fuzz(func(t *testing.T, tk, tv, name, user, host, cmd, p1, p2 string) {
+		m := &Message{Command: cmd, Params: []string{p1, p2}}
+		if tk != "" || tv != "" {
+			m.Tags = Tags{tk: tv}
+		}
+		if name != "" || user != "" || host != "" {
+			m.Prefix = &Prefix{Name: name, User: user, Host: host}
+		}
+
+		s := m.String()
+		if strings.ContainsAny(s, unsafeChars) {
+			t.Fatalf("unsafe output %q", s)
+		}
+		if m.Len() < len(s) {
+			t.Fatalf("Len()=%d is less than len(String())=%d", m.Len(), len(s))
+		}
+		if m.Validate() != nil {
+			return
+		}
+		if m.Len() != len(s) {
+			t.Fatalf("valid message was cut: Len()=%d, len(String())=%d", m.Len(), len(s))
+		}
+
+		p := ParseMessage(s)
+		if p == nil {
+			t.Fatalf("valid message %#v can't be parsed: %q", m, s)
+		}
+		if !reflect.DeepEqual(p.Tags, m.Tags) {
+			t.Fatalf("tags %#v -> %q -> %#v", m.Tags, s, p.Tags)
+		}
+		if !reflect.DeepEqual(p.Prefix, m.Prefix) {
+			t.Fatalf("prefix %#v -> %q -> %#v", m.Prefix, s, p.Prefix)
+		}
+		if p.Command != strings.ToUpper(m.Command) {
+			t.Fatalf("command %q -> %q -> %q", m.Command, s, p.Command)
+		}
+		if !reflect.DeepEqual(p.Params, m.Params) {
+			t.Fatalf("params %q -> %q -> %q", m.Params, s, p.Params)
+		}
+	})
+}
+
+// FuzzCut checks the length limit on a long last param: the output is at most
+// maxLength bytes and at most 3 fewer, and valid UTF-8 stays valid.
+func FuzzCut(f *testing.F) {
+	f.Add("ā", 300)
+	f.Add("😀", 200)
+	f.Add("\xe9", 600)
+	f.Add("aā😀", 100)
+	f.Fuzz(func(t *testing.T, unit string, n int) {
+		if unit == "" || n < 0 || n > 2000 || strings.ContainsAny(unit, " "+unsafeChars) {
+			return
+		}
+		m := &Message{Command: "PRIVMSG", Params: []string{"#c", strings.Repeat(unit, n)}}
+		full, s := m.Len(), m.String()
+		if full <= maxLength {
+			if len(s) != full {
+				t.Fatalf("short message changed: %d -> %d bytes", full, len(s))
+			}
+			return
+		}
+		if len(s) > maxLength || len(s) <= maxLength-utf8.UTFMax {
+			t.Fatalf("cut to %d bytes", len(s))
+		}
+		if utf8.ValidString(m.Params[1]) && !utf8.ValidString(s) {
+			t.Fatalf("valid UTF-8 cut into invalid output, ending % x", s[len(s)-4:])
+		}
+	})
+}
