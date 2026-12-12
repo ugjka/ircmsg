@@ -7,10 +7,9 @@
 //
 // The Message and Prefix structs provide translation to and from raw IRC messages:
 //
-//    // Parse the IRC-encoded data and store the result in a new struct:
-//    message := ircmsg.ParseMessage(raw)
+//	// Parse the IRC-encoded data and store the result in a new struct:
+//	message := ircmsg.ParseMessage(raw)
 //
-//    // Translate back to a raw IRC message string:
-//    raw = message.String()
-//
+//	// Translate back to a raw IRC message string:
+//	raw = message.String()
 package ircmsg

@@ -47,15 +47,17 @@ func cutsetFunc(r rune) bool {
 	return r == '\r' || r == '\n'
 }
 
-// Tags represents (optional) tags added to the start of each message
-// See IRCv3.2 Message Tags (http://ircv3.net/specs/core/message-tags-3.2.html)
+// Tags represents (optional) tags added to the start of each message.
+// See IRCv3 Message Tags (https://ircv3.net/specs/extensions/message-tags).
 //
-// <message>       ::= ['@' <tags> <SPACE>] [':' <prefix> <SPACE> ] <command> <params> <crlf>
-// <tags>          ::= <tag> [';' <tag>]*
-// <tag>           ::= <key> ['=' <escaped value>]
-// <key>           ::= [ <vendor> '/' ] <sequence of letters, digits, hyphens (`-`)>
-// <escaped value> ::= <sequence of any characters except NUL, CR, LF, semicolon (`;`) and SPACE>
-// <vendor>        ::= <host>
+//	<message>       ::= ['@' <tags> <SPACE>] [':' <prefix> <SPACE> ] <command> <params> <crlf>
+//	<tags>          ::= <tag> [';' <tag>]*
+//	<tag>           ::= <key> ['=' <escaped value>]
+//	<key>           ::= [ <client_prefix> ] [ <vendor> '/' ] <key_name>
+//	<client_prefix> ::= '+'
+//	<key_name>      ::= <non-empty sequence of letters, digits, hyphens (`-`)>
+//	<escaped value> ::= <sequence of any characters except NUL, CR, LF, semicolon (`;`) and SPACE>
+//	<vendor>        ::= <host>
 type Tags map[string]string
 
 // ParseTags takes a string and attempts to create a Tags struct
@@ -193,8 +195,7 @@ func (t Tags) String() (s string) {
 // Prefix represents the prefix (sender) of an IRC message.
 // See RFC1459 section 2.3.1.
 //
-//    <servername> | <nick> [ '!' <user> ] [ '@' <host> ]
-//
+//	<servername> | <nick> [ '!' <user> ] [ '@' <host> ]
 type Prefix struct {
 	Name string // Nick- or servername
 	User string // Username
@@ -310,18 +311,18 @@ func (p *Prefix) writeTo(buffer *bytes.Buffer) {
 // Message represents an IRC protocol message.
 // See RFC1459 section 2.3.1.
 //
-//    <message>  ::= [':' <prefix> <SPACE> ] <command> <params> <crlf>
-//    <prefix>   ::= <servername> | <nick> [ '!' <user> ] [ '@' <host> ]
-//    <command>  ::= <letter> { <letter> } | <number> <number> <number>
-//    <SPACE>    ::= ' ' { ' ' }
-//    <params>   ::= <SPACE> [ ':' <trailing> | <middle> <params> ]
+//	<message>  ::= [':' <prefix> <SPACE> ] <command> <params> <crlf>
+//	<prefix>   ::= <servername> | <nick> [ '!' <user> ] [ '@' <host> ]
+//	<command>  ::= <letter> { <letter> } | <number> <number> <number>
+//	<SPACE>    ::= ' ' { ' ' }
+//	<params>   ::= <SPACE> [ ':' <trailing> | <middle> <params> ]
 //
-//    <middle>   ::= <Any *non-empty* sequence of octets not including SPACE
-//                   or NUL or CR or LF, the first of which may not be ':'>
-//    <trailing> ::= <Any, possibly *empty*, sequence of octets not including
-//                   NUL or CR or LF>
+//	<middle>   ::= <Any *non-empty* sequence of octets not including SPACE
+//	               or NUL or CR or LF, the first of which may not be ':'>
+//	<trailing> ::= <Any, possibly *empty*, sequence of octets not including
+//	               NUL or CR or LF>
 //
-//    <crlf>     ::= CR LF
+//	<crlf>     ::= CR LF
 type Message struct {
 	Tags
 	// Prefix is nil if the message has none. Its methods, promoted to
