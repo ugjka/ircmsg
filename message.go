@@ -7,7 +7,9 @@ package ircmsg
 import (
 	"bytes"
 	"fmt"
+	"sort"
 	"strings"
+	"unicode/utf8"
 )
 
 // Various constants used for formatting IRC messages.
@@ -141,12 +143,20 @@ func (t Tags) writable() bool {
 // writeTo is an utility function to write the tags list to a bytes.Buffer.
 // CR, LF and NUL are removed from keys, and NUL from values, where CR and LF
 // are escaped. Tags whose key is then empty are skipped, since they can't be
-// parsed back.
+// parsed back. Tags are written sorted by key, so the output is always the
+// same.
 func (t Tags) writeTo(buffer *bytes.Buffer) {
 	buffer.WriteByte(tags)
 
+	keys := make([]string, 0, len(t))
+	for k := range t {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+
 	first := true
-	for k, v := range t {
+	for _, k := range keys {
+		v := t[k]
 		k = unsafeStripper.Replace(k)
 		if k == "" {
 			continue
@@ -275,7 +285,8 @@ func (p *Prefix) IsHostmask() bool {
 	return p != nil && len(p.User) > 0 && len(p.Host) > 0
 }
 
-// IsServer returns true if this prefix looks like a server name.
+// IsServer returns true if this prefix looks like a server name, meaning it
+// has no user or host. A bare nick looks the same, so this is a guess.
 // It returns false for a nil prefix.
 func (p *Prefix) IsServer() bool {
 	return p != nil && len(p.User) <= 0 && len(p.Host) <= 0 // && indexByte(p.Name, '.') > 0
@@ -432,8 +443,11 @@ func ParseMessage(raw string) (m *Message) {
 
 	if i < 0 {
 
-		// There is no trailing argument!
-		m.Params = strings.Split(raw[j:], string(space))
+		// There is no trailing argument! Spaces at the end don't start
+		// another parameter.
+		if rest := strings.TrimRight(raw[j:], string(space)); rest != "" {
+			m.Params = strings.Split(rest, string(space))
+		}
 
 		// We're done here!
 		return m
@@ -477,10 +491,26 @@ func (m *Message) Bytes() []byte {
 
 	// We need the limit the buffer length.
 	if len(out)-start > maxLength {
-		out = out[:start+maxLength]
+		out = out[:cutPoint(out, start+maxLength)]
 	}
 
 	return out
+}
+
+// cutPoint returns cut, moved back to the start of a UTF-8 character if
+// cutting b there would split one. Bytes that aren't valid UTF-8 are cut
+// where they fall, so other encodings lose nothing extra.
+func cutPoint(b []byte, cut int) int {
+	for i := cut - 1; i >= 0 && i > cut-utf8.UTFMax; i-- {
+		if utf8.RuneStart(b[i]) {
+			r, size := utf8.DecodeRune(b[i:])
+			if (r != utf8.RuneError || size > 1) && i+size > cut {
+				return i
+			}
+			break
+		}
+	}
+	return cut
 }
 
 // String returns a string representation of this message, encoded as by Bytes.

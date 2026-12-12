@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func ExampleParseMessage() {
@@ -289,7 +290,6 @@ var messageTests = [...]*struct {
 		rawMessage: "PRIVMSG #some:channel http://example.com",
 		rawPrefix:  "",
 	},
-	// Only one tag each: with several, String output has no fixed order.
 	{
 		parsed: &Message{
 			Tags: Tags{"id": "123"},
@@ -312,6 +312,20 @@ var messageTests = [...]*struct {
 			Params:  []string{"srv"},
 		},
 		rawMessage: `@msg=a\sb\:c PING srv`,
+	},
+	{
+		// Several tags are written sorted by key.
+		parsed: &Message{
+			Tags: Tags{"b": "x y", "c": "", "a": "1"},
+			Prefix: &Prefix{
+				Name: "irc.example.org",
+			},
+			Command: "NOTICE",
+			Params:  []string{"*", "hello there"},
+		},
+		rawMessage: `@a=1;b=x\sy;c :irc.example.org NOTICE * :hello there`,
+		rawPrefix:  "irc.example.org",
+		server:     true,
 	},
 }
 
@@ -527,8 +541,8 @@ func TestParseMessage(t *testing.T) {
 
 // parseTest is a parsing test case. Unlike messageTests, these are not checked
 // against an exact String output or Len, so they can cover messages that encode
-// differently from their input: several tags (their order is random) or extra
-// spaces.
+// differently from their input, such as extra spaces or a ':' that isn't
+// needed.
 type parseTest struct {
 	raw    string
 	parsed *Message // nil if raw is invalid
@@ -636,6 +650,15 @@ func TestParseMessage_Spaces(t *testing.T) {
 			raw:    "  @a=b  :nick  PRIVMSG #chan :hello there",
 			parsed: &Message{Tags: Tags{"a": "b"}, Prefix: &Prefix{Name: "nick"}, Command: "PRIVMSG", Params: params},
 		},
+		{
+			// Spaces at the end don't start another parameter.
+			raw:    "MODE #chan +o nick  ",
+			parsed: &Message{Command: "MODE", Params: []string{"#chan", "+o", "nick"}},
+		},
+		{
+			raw:    "PING ",
+			parsed: &Message{Command: "PING"},
+		},
 		{raw: ":nick "}, // no command
 		{raw: "@a=b  "}, // no command
 		{raw: "   "},    // nothing at all
@@ -687,6 +710,19 @@ func TestMessage_LengthLimit(t *testing.T) {
 	if p := ParseMessage(short.String()); !reflect.DeepEqual(p, short) {
 		t.Errorf("Short message with long tags was damaged: %q", short.String())
 	}
+
+	// The cut doesn't split a UTF-8 character: "PRIVMSG #c " is 11 bytes and
+	// each "ā" is 2, so byte 510 falls inside one and the cut moves back.
+	utf := &Message{Command: "PRIVMSG", Params: []string{"#c", strings.Repeat("ā", 300)}}
+	if s := utf.String(); !utf8.ValidString(s) || len(s) != maxLength-1 {
+		t.Errorf("UTF-8 message cut badly: %d bytes, valid UTF-8: %v", len(s), utf8.ValidString(s))
+	}
+
+	// Text in other encodings is cut exactly at the limit.
+	latin1 := &Message{Command: "PRIVMSG", Params: []string{"#c", strings.Repeat("\xe9", 600)}}
+	if n := len(latin1.String()); n != maxLength {
+		t.Errorf("Latin-1 message is %d bytes, want %d", n, maxLength)
+	}
 }
 
 func TestMessage_EmptyTags(t *testing.T) {
@@ -710,12 +746,10 @@ func TestMessage_EmptyTags(t *testing.T) {
 	}
 
 	// With several tags, skipping the empty key must not leave a stray
-	// separator. Map order is random, so try several times.
+	// separator.
 	m := &Message{Tags: Tags{"a": "1", "": "", "b": "2"}, Command: "PING"}
-	for i := 0; i < 20; i++ {
-		if s := m.String(); len(s) != len("@a=1;b=2 PING") {
-			t.Fatalf("Stray separator in %q", s)
-		}
+	if s := m.String(); s != "@a=1;b=2 PING" {
+		t.Errorf("String() = %q, want %q", s, "@a=1;b=2 PING")
 	}
 }
 
