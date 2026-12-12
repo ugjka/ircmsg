@@ -562,6 +562,32 @@ func TestTags_Escaping(t *testing.T) {
 	}
 }
 
+func TestMessage_LengthLimit(t *testing.T) {
+	tags := Tags{}
+	for i := 0; i < 50; i++ {
+		tags[fmt.Sprintf("key%02d", i)] = "0123456789"
+	}
+	tagsLen := len(tags.String()) + 1 // plus the space after the tags
+
+	// Without tags, the message is cut to maxLength.
+	long := &Message{Command: "PRIVMSG", Params: []string{"#chan", strings.Repeat("x", 600)}}
+	if n := len(long.String()); n != maxLength {
+		t.Errorf("Long message is %d bytes, want %d", n, maxLength)
+	}
+
+	// Tags don't count toward the limit, so the same cut happens after them.
+	long.Tags = tags
+	if n := len(long.String()) - tagsLen; n != maxLength {
+		t.Errorf("Long tagged message is %d bytes after the tags, want %d", n, maxLength)
+	}
+
+	// A short message with long tags is not cut at all.
+	short := &Message{Tags: tags, Command: "PING", Params: []string{"srv"}}
+	if p := ParseMessage(short.String()); !reflect.DeepEqual(p, short) {
+		t.Errorf("Short message with long tags was damaged: %q", short.String())
+	}
+}
+
 // -----
 // MESSAGE DECODE -> ENCODE
 // -----

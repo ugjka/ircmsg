@@ -19,7 +19,7 @@ const (
 	prefixHost    byte = 0x40 // Hostname
 	space         byte = 0x20 // Separator
 
-	maxLength = 510 // Maximum length is 512 - 2 for the line endings.
+	maxLength = 510 // Maximum length without tags is 512 - 2 for the line endings.
 )
 
 var (
@@ -383,7 +383,8 @@ func (m *Message) Len() (length int) {
 //
 // As noted in rfc2812 section 2.3, messages should not exceed 512 characters
 // in length. This method forces that limit by discarding any characters
-// exceeding the length limit.
+// exceeding the length limit. Message tags don't count toward it: IRCv3 gives
+// them a separate limit of 8191 bytes, which this method does not enforce.
 func (m *Message) Bytes() []byte {
 	buffer := new(bytes.Buffer)
 
@@ -392,6 +393,9 @@ func (m *Message) Bytes() []byte {
 		m.Tags.writeTo(buffer)
 		buffer.WriteByte(space)
 	}
+
+	// The length limit applies to everything after the tags
+	start := buffer.Len()
 
 	// Message prefix
 	if m.Prefix != nil {
@@ -419,8 +423,8 @@ func (m *Message) Bytes() []byte {
 	}
 
 	// We need the limit the buffer length.
-	if buffer.Len() > (maxLength) {
-		buffer.Truncate(maxLength)
+	if buffer.Len()-start > maxLength {
+		buffer.Truncate(start + maxLength)
 	}
 
 	return buffer.Bytes()
@@ -430,7 +434,8 @@ func (m *Message) Bytes() []byte {
 //
 // As noted in rfc2812 section 2.3, messages should not exceed 512 characters
 // in length. This method forces that limit by discarding any characters
-// exceeding the length limit.
+// exceeding the length limit. Message tags don't count toward it: IRCv3 gives
+// them a separate limit of 8191 bytes, which this method does not enforce.
 func (m *Message) String() string {
 	return string(m.Bytes())
 }
