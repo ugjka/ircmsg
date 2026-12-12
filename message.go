@@ -261,12 +261,21 @@ func (m *Message) Trailing() string {
 	return ""
 }
 
+// skipSpaces returns the index of the first non-space byte in s at or after i.
+func skipSpaces(s string, i int) int {
+	for i < len(s) && s[i] == space {
+		i++
+	}
+	return i
+}
+
 // ParseMessage takes a string and attempts to create a Message struct.
 // Returns nil if the Message is invalid.
 func ParseMessage(raw string) (m *Message) {
 
-	// Ignore empty messages.
-	if raw = strings.TrimFunc(raw, cutsetFunc); len(raw) < 2 {
+	// Ignore empty messages, and any spaces before the message.
+	raw = strings.TrimLeft(strings.TrimFunc(raw, cutsetFunc), string(space))
+	if len(raw) < 2 {
 		return nil
 	}
 
@@ -284,8 +293,8 @@ func ParseMessage(raw string) (m *Message) {
 		}
 
 		m.Tags = ParseTags(raw[1:k])
-		// Skip space at the end of the tags
-		k++
+		// Skip the spaces at the end of the tags
+		k = skipSpaces(raw, k)
 
 		// The message must not end after the tags
 		if k >= len(raw) {
@@ -306,11 +315,17 @@ func ParseMessage(raw string) (m *Message) {
 
 		m.Prefix = ParsePrefix(raw[k+1 : i])
 
-		// Skip space at the end of the prefix
-		i++
+		// Skip the spaces at the end of the prefix
+		i = skipSpaces(raw, i)
 	} else {
 		i = k
 	}
+
+	// The command must not be empty
+	if i >= len(raw) {
+		return nil
+	}
+
 	// Find end of command
 	j = i + indexByte(raw[i:], space)
 

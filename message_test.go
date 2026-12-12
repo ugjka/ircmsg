@@ -480,14 +480,42 @@ func TestParseMessage(t *testing.T) {
 	}
 }
 
-// Tagged messages have their own table: messageTests compares exact String
-// output, which can't work for several tags since their order is random, and
-// its Len test ignores tags.
+// parseTest is a parsing test case. Unlike messageTests, these are not checked
+// against an exact String output or Len, so they can cover messages that encode
+// differently from their input: several tags (their order is random) or extra
+// spaces.
+type parseTest struct {
+	raw    string
+	parsed *Message // nil if raw is invalid
+}
+
+// checkParse parses each raw message and, if it is valid, checks that encoding
+// and parsing it again gives the same message.
+func checkParse(t *testing.T, tests []parseTest) {
+	t.Helper()
+	for _, test := range tests {
+		p := ParseMessage(test.raw)
+		if !reflect.DeepEqual(p, test.parsed) {
+			t.Errorf("Failed to parse %q:", test.raw)
+			t.Logf("Output: %#v", p)
+			t.Logf("Expected: %#v", test.parsed)
+			continue
+		}
+		if p == nil {
+			continue
+		}
+
+		s := p.String()
+		if again := ParseMessage(s); !reflect.DeepEqual(again, test.parsed) {
+			t.Errorf("Failed to round trip %q, encoded as %q:", test.raw, s)
+			t.Logf("Output: %#v", again)
+			t.Logf("Expected: %#v", test.parsed)
+		}
+	}
+}
+
 func TestParseMessage_Tags(t *testing.T) {
-	tests := [...]struct {
-		raw    string
-		parsed *Message
-	}{
+	checkParse(t, []parseTest{
 		{
 			raw: "@id=123 :nick!user@host PRIVMSG #chan :hi",
 			parsed: &Message{
@@ -517,28 +545,32 @@ func TestParseMessage_Tags(t *testing.T) {
 		{raw: "@id=123 "},                    // nothing after the tags
 		{raw: "@id=123 :nick"},               // no space after the prefix
 		{raw: "@id=123 : PRIVMSG #chan :hi"}, // empty prefix
-	}
+	})
+}
 
-	for _, test := range tests {
-		p := ParseMessage(test.raw)
-		if !reflect.DeepEqual(p, test.parsed) {
-			t.Errorf("Failed to parse %q:", test.raw)
-			t.Logf("Output: %#v", p)
-			t.Logf("Expected: %#v", test.parsed)
-			continue
-		}
-		if p == nil {
-			continue
-		}
-
-		// Encoding and parsing again must give the same message.
-		s := p.String()
-		if again := ParseMessage(s); !reflect.DeepEqual(again, test.parsed) {
-			t.Errorf("Failed to round trip %q, encoded as %q:", test.raw, s)
-			t.Logf("Output: %#v", again)
-			t.Logf("Expected: %#v", test.parsed)
-		}
-	}
+func TestParseMessage_Spaces(t *testing.T) {
+	params := []string{"#chan", "hello there"}
+	checkParse(t, []parseTest{
+		{
+			raw:    ":nick  PRIVMSG #chan :hello there",
+			parsed: &Message{Prefix: &Prefix{Name: "nick"}, Command: "PRIVMSG", Params: params},
+		},
+		{
+			raw:    "  PRIVMSG #chan :hello there",
+			parsed: &Message{Command: "PRIVMSG", Params: params},
+		},
+		{
+			raw:    "@a=b  PRIVMSG #chan :hello there",
+			parsed: &Message{Tags: Tags{"a": "b"}, Command: "PRIVMSG", Params: params},
+		},
+		{
+			raw:    "  @a=b  :nick  PRIVMSG #chan :hello there",
+			parsed: &Message{Tags: Tags{"a": "b"}, Prefix: &Prefix{Name: "nick"}, Command: "PRIVMSG", Params: params},
+		},
+		{raw: ":nick "}, // no command
+		{raw: "@a=b  "}, // no command
+		{raw: "   "},    // nothing at all
+	})
 }
 
 func TestTags_Escaping(t *testing.T) {
