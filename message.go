@@ -177,9 +177,10 @@ func (t Tags) writeTo(buffer *bytes.Buffer) {
 	}
 }
 
-// Bytes returns the []byte representation of this collection of message tags
+// Bytes returns the []byte representation of this collection of message tags,
+// or nil if there are no tags to write: a lone '@' isn't a valid tags section.
 func (t Tags) Bytes() []byte {
-	if t == nil {
+	if !t.writable() {
 		return nil
 	}
 

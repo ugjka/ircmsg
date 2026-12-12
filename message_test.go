@@ -733,15 +733,21 @@ func TestMessage_LengthLimit(t *testing.T) {
 
 func TestMessage_EmptyTags(t *testing.T) {
 	tests := []struct {
-		tags Tags
-		want string
+		tags     Tags
+		wantTags string // Tags.String
+		want     string // Message.String
 	}{
-		{Tags{}, "PING x"},
-		{Tags{"": ""}, "PING x"},
-		{Tags{"": "v"}, "PING x"},
-		{Tags{"": "", "a": "1"}, "@a=1 PING x"},
+		{nil, "", "PING x"},
+		{Tags{}, "", "PING x"},
+		{Tags{"": ""}, "", "PING x"},
+		{Tags{"": "v"}, "", "PING x"},
+		{Tags{"\r\n": "v"}, "", "PING x"},
+		{Tags{"": "", "a": "1"}, "@a=1", "@a=1 PING x"},
 	}
 	for _, test := range tests {
+		if s := test.tags.String(); s != test.wantTags {
+			t.Errorf("Tags %#v: Tags.String() = %q, want %q", test.tags, s, test.wantTags)
+		}
 		m := &Message{Tags: test.tags, Command: "PING", Params: []string{"x"}}
 		if s := m.String(); s != test.want {
 			t.Errorf("Tags %#v: String() = %q, want %q", test.tags, s, test.want)
