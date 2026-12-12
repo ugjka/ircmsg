@@ -238,13 +238,6 @@ var messageTests = [...]*struct {
 		rawPrefix:  "nick",
 	},
 	{
-		parsed: &Message{
-			Command: "TEST",
-			Params:  []string{"$@", "", "param", "Trailing"},
-		},
-		rawMessage: "TEST $@  param Trailing",
-	},
-	{
 		rawMessage: ": PRIVMSG test :Invalid message with empty prefix.",
 		rawPrefix:  "",
 	},
@@ -649,6 +642,19 @@ func TestParseMessage_Spaces(t *testing.T) {
 		{
 			raw:    "  @a=b  :nick  PRIVMSG #chan :hello there",
 			parsed: &Message{Tags: Tags{"a": "b"}, Prefix: &Prefix{Name: "nick"}, Command: "PRIVMSG", Params: params},
+		},
+		{
+			// A run of spaces between params is one separator (RFC 1459).
+			raw:    "TEST $@  param Trailing",
+			parsed: &Message{Command: "TEST", Params: []string{"$@", "param", "Trailing"}},
+		},
+		{
+			raw:    "PING  x",
+			parsed: &Message{Command: "PING", Params: []string{"x"}},
+		},
+		{
+			raw:    "CMD a  :b c",
+			parsed: &Message{Command: "CMD", Params: []string{"a", "b c"}},
 		},
 		{
 			// Spaces at the end don't start another parameter.

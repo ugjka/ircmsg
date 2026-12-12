@@ -360,6 +360,18 @@ func skipSpaces(s string, i int) int {
 	return i
 }
 
+// splitParams splits s into middle parameters. RFC 1459 treats a run of
+// spaces as one separator, so empty parameters are dropped, including any
+// from spaces at the start or end. It returns nil if there are none.
+func splitParams(s string) (params []string) {
+	for _, p := range strings.Split(s, string(space)) {
+		if p != "" {
+			params = append(params, p)
+		}
+	}
+	return params
+}
+
 // ParseMessage takes a string and attempts to create a Message struct.
 // Returns nil if the Message is invalid.
 func ParseMessage(raw string) (m *Message) {
@@ -445,11 +457,8 @@ func ParseMessage(raw string) (m *Message) {
 
 	if i < 0 {
 
-		// There is no trailing argument! Spaces at the end don't start
-		// another parameter.
-		if rest := strings.TrimRight(raw[j:], string(space)); rest != "" {
-			m.Params = strings.Split(rest, string(space))
-		}
+		// There is no trailing argument!
+		m.Params = splitParams(raw[j:])
 
 		// We're done here!
 		return m
@@ -461,7 +470,7 @@ func ParseMessage(raw string) (m *Message) {
 
 	// Check if we need to parse arguments.
 	if i > j {
-		m.Params = strings.Split(raw[j:i], string(space))
+		m.Params = splitParams(raw[j:i])
 	}
 
 	m.Params = append(m.Params, raw[i+2:])
