@@ -479,6 +479,45 @@ func TestParseMessage(t *testing.T) {
 	}
 }
 
+// Tagged messages have their own table because messageTests also drives the
+// String and Len tests, which don't handle tags correctly yet.
+func TestParseMessage_Tags(t *testing.T) {
+	tests := [...]struct {
+		raw    string
+		parsed *Message
+	}{
+		{
+			raw: "@id=123 :nick!user@host PRIVMSG #chan :hi",
+			parsed: &Message{
+				Tags:    Tags{"id": "123"},
+				Prefix:  &Prefix{Name: "nick", User: "user", Host: "host"},
+				Command: "PRIVMSG",
+				Params:  []string{"#chan", "hi"},
+			},
+		},
+		{
+			raw: "@id=123 PING :srv",
+			parsed: &Message{
+				Tags:    Tags{"id": "123"},
+				Command: "PING",
+				Params:  []string{"srv"},
+			},
+		},
+		{raw: "@id=123 "},                    // nothing after the tags
+		{raw: "@id=123 :nick"},               // no space after the prefix
+		{raw: "@id=123 : PRIVMSG #chan :hi"}, // empty prefix
+	}
+
+	for _, test := range tests {
+		p := ParseMessage(test.raw)
+		if !reflect.DeepEqual(p, test.parsed) {
+			t.Errorf("Failed to parse %q:", test.raw)
+			t.Logf("Output: %#v", p)
+			t.Logf("Expected: %#v", test.parsed)
+		}
+	}
+}
+
 // -----
 // MESSAGE DECODE -> ENCODE
 // -----

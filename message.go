@@ -283,6 +283,11 @@ func ParseMessage(raw string) (m *Message) {
 		m.Tags = ParseTags(raw[1:k])
 		// Skip space at the end of the tags
 		k++
+
+		// The message must not end after the tags
+		if k >= len(raw) {
+			return nil
+		}
 	}
 
 	if raw[k] == prefix {
@@ -290,7 +295,9 @@ func ParseMessage(raw string) (m *Message) {
 		i = k + indexByte(raw[k:], space)
 
 		// Prefix string must not be empty if the indicator is present.
-		if i < 2 {
+		// This also rejects a prefix with no space after it: indexByte
+		// then returns -1, which puts i before k.
+		if i < k+2 {
 			return nil
 		}
 
