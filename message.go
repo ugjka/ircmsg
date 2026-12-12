@@ -22,9 +22,9 @@ const (
 	prefixHost    byte = 0x40 // Hostname
 	space         byte = 0x20 // Separator
 
-	maxLength     = 510  // Maximum length without tags is 512 - 2 for the line endings.
-	maxTagsLength = 8191 // Maximum length of the tags, '@' and trailing space included (IRCv3).
-	maxParams     = 15   // RFC 2812: anything after the 14th middle param is read as the last one.
+	maxLength  = 510  // Maximum length without tags is 512 - 2 for the line endings.
+	maxTagData = 4094 // Maximum tag data a client may send, without '@' and the trailing space (IRCv3).
+	maxParams  = 15   // RFC 2812: anything after the 14th middle param is read as the last one.
 
 	// Characters that can't appear anywhere in a message: CR and LF end the
 	// line, so they would let a value inject another command, and NUL isn't
@@ -573,6 +573,10 @@ func (m *Message) encode() ([]byte, int) {
 //
 // The prefix must be split into its parts, as ParsePrefix does: a Name that
 // holds a whole "nick!user@host" is rejected.
+//
+// Tags are checked against the IRCv3 limit for messages a client sends: 4094
+// bytes, not counting the '@' and the space after the tags. A server adding
+// its own tags may send up to 8191 bytes, which Validate would reject.
 func (m *Message) Validate() error {
 	for k, v := range m.Tags {
 		if k == "" || strings.ContainsAny(k, "=; "+unsafeChars) {
@@ -607,8 +611,9 @@ func (m *Message) Validate() error {
 	}
 
 	out, start := m.encode()
-	if start > maxTagsLength {
-		return fmt.Errorf("ircmsg: tags are %d bytes, over the %d-byte limit", start, maxTagsLength)
+	// start also counts the '@' and the space after the tags
+	if data := start - 2; data > maxTagData {
+		return fmt.Errorf("ircmsg: tags are %d bytes, over the %d-byte limit for clients", data, maxTagData)
 	}
 	if n := len(out) - start; n > maxLength {
 		return fmt.Errorf("ircmsg: message is %d bytes, over the %d-byte limit", n, maxLength)

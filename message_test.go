@@ -835,7 +835,9 @@ func TestMessage_Validate(t *testing.T) {
 		{"space in tag key", func(m *Message) { m.Tags["a b"] = "x" }, false},
 		{"NUL in tag value", func(m *Message) { m.Tags["k"] = "a\x00b" }, false},
 		{"over the length limit", func(m *Message) { m.Params[1] = strings.Repeat("x", 500) }, false},
-		{"tags over their limit", func(m *Message) { m.Tags["big"] = strings.Repeat("x", 8191) }, false},
+		// "k=" plus the value: 4094 bytes of tag data is the most a client may send.
+		{"4094 bytes of tag data", func(m *Message) { m.Tags = Tags{"k": strings.Repeat("x", 4092)} }, true},
+		{"4095 bytes of tag data", func(m *Message) { m.Tags = Tags{"k": strings.Repeat("x", 4093)} }, false},
 	}
 	for _, test := range tests {
 		m := valid()
