@@ -416,6 +416,23 @@ func TestParsePrefix(t *testing.T) {
 	}
 }
 
+func TestPrefix_Nil(t *testing.T) {
+	m := ParseMessage("PING :srv")
+	if m.Prefix != nil {
+		t.Fatalf("Expected no prefix, got %#v", m.Prefix)
+	}
+
+	// Methods promoted to Message must not panic when there is no prefix.
+	if m.IsServer() || m.IsHostmask() {
+		t.Errorf("A missing prefix must be neither a server nor a hostmask")
+	}
+
+	var p *Prefix
+	if p.String() != "" || p.Bytes() != nil || p.Len() != 0 {
+		t.Errorf("A nil prefix must be empty: String=%q Bytes=%q Len=%d", p.String(), p.Bytes(), p.Len())
+	}
+}
+
 // -----
 // MESSAGE
 // -----

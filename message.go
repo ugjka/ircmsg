@@ -213,7 +213,11 @@ func ParsePrefix(raw string) (p *Prefix) {
 }
 
 // Len calculates the length of the string representation of this prefix.
+// It returns 0 for a nil prefix.
 func (p *Prefix) Len() (length int) {
+	if p == nil {
+		return 0
+	}
 	length = len(p.Name)
 	if len(p.User) > 0 {
 		length = length + len(p.User) + 1
@@ -224,15 +228,23 @@ func (p *Prefix) Len() (length int) {
 	return
 }
 
-// Bytes returns a []byte representation of this prefix.
+// Bytes returns a []byte representation of this prefix, or nil for a nil
+// prefix.
 func (p *Prefix) Bytes() []byte {
+	if p == nil {
+		return nil
+	}
 	buffer := new(bytes.Buffer)
 	p.writeTo(buffer)
 	return buffer.Bytes()
 }
 
-// String returns a string representation of this prefix.
+// String returns a string representation of this prefix, or "" for a nil
+// prefix.
 func (p *Prefix) String() (s string) {
+	if p == nil {
+		return ""
+	}
 	// Benchmarks revealed that in this case simple string concatenation
 	// is actually faster than using a ByteBuffer as in (*Message).String()
 	s = p.Name
@@ -246,13 +258,15 @@ func (p *Prefix) String() (s string) {
 }
 
 // IsHostmask returns true if this prefix looks like a user hostmask.
+// It returns false for a nil prefix.
 func (p *Prefix) IsHostmask() bool {
-	return len(p.User) > 0 && len(p.Host) > 0
+	return p != nil && len(p.User) > 0 && len(p.Host) > 0
 }
 
 // IsServer returns true if this prefix looks like a server name.
+// It returns false for a nil prefix.
 func (p *Prefix) IsServer() bool {
-	return len(p.User) <= 0 && len(p.Host) <= 0 // && indexByte(p.Name, '.') > 0
+	return p != nil && len(p.User) <= 0 && len(p.Host) <= 0 // && indexByte(p.Name, '.') > 0
 }
 
 // writeTo is an utility function to write the prefix to the bytes.Buffer in Message.String().
@@ -286,6 +300,9 @@ func (p *Prefix) writeTo(buffer *bytes.Buffer) {
 //    <crlf>     ::= CR LF
 type Message struct {
 	Tags
+	// Prefix is nil if the message has none. Its methods, promoted to
+	// Message, handle that, but its fields don't: check m.Prefix != nil
+	// before reading m.Name, m.User or m.Host.
 	*Prefix
 	Command string
 	Params  []string
