@@ -410,11 +410,18 @@ func ParseMessage(raw string) (m *Message) {
 	return m
 }
 
-// Len calculates the length of the string representation of this message.
+// Len calculates the length of the string representation of this message,
+// tags included. It does not apply the length limit that Bytes and String
+// enforce, so it can be larger than len(m.String()).
 func (m *Message) Len() (length int) {
 
+	if m.Tags != nil {
+		// Include tags, escaped as Bytes writes them, and trailing space
+		length = len(m.Tags.Bytes()) + 1
+	}
+
 	if m.Prefix != nil {
-		length = m.Prefix.Len() + 2 // Include prefix and trailing space
+		length = length + m.Prefix.Len() + 2 // Include prefix and trailing space
 	}
 
 	length = length + len(m.Command)

@@ -289,6 +289,30 @@ var messageTests = [...]*struct {
 		rawMessage: "PRIVMSG #some:channel http://example.com",
 		rawPrefix:  "",
 	},
+	// Only one tag each: with several, String output has no fixed order.
+	{
+		parsed: &Message{
+			Tags: Tags{"id": "123"},
+			Prefix: &Prefix{
+				Name: "nick",
+				User: "user",
+				Host: "host",
+			},
+			Command: "PRIVMSG",
+			Params:  []string{"#chan", "hello there"},
+		},
+		rawMessage: "@id=123 :nick!user@host PRIVMSG #chan :hello there",
+		rawPrefix:  "nick!user@host",
+		hostmask:   true,
+	},
+	{
+		parsed: &Message{
+			Tags:    Tags{"msg": "a b;c"},
+			Command: "PING",
+			Params:  []string{"srv"},
+		},
+		rawMessage: `@msg=a\sb\:c PING srv`,
+	},
 }
 
 // -----
