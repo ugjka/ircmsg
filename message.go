@@ -24,6 +24,7 @@ const (
 
 	maxLength     = 510  // Maximum length without tags is 512 - 2 for the line endings.
 	maxTagsLength = 8191 // Maximum length of the tags, '@' and trailing space included (IRCv3).
+	maxParams     = 15   // RFC 2812: anything after the 14th middle param is read as the last one.
 
 	// Characters that can't appear anywhere in a message: CR and LF end the
 	// line, so they would let a value inject another command, and NUL isn't
@@ -591,6 +592,10 @@ func (m *Message) Validate() error {
 
 	if !validCommand(m.Command) {
 		return fmt.Errorf("ircmsg: invalid command %q", m.Command)
+	}
+
+	if len(m.Params) > maxParams {
+		return fmt.Errorf("ircmsg: %d parameters, over the limit of %d", len(m.Params), maxParams)
 	}
 
 	for i, param := range m.Params {
