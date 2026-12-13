@@ -692,6 +692,11 @@ func TestParseMessage_Command(t *testing.T) {
 		{raw: "\xffcmd x", parsed: &Message{Command: "\xffCMD", Params: []string{"x"}}},
 		{raw: "PrivMsg #a :hi", parsed: &Message{Command: "PRIVMSG", Params: []string{"#a", "hi"}}},
 		{raw: "001 me", parsed: &Message{Command: "001", Params: []string{"me"}}},
+		{raw: "a", parsed: &Message{Command: "A"}}, // one letter is a valid command
+		{raw: "a\r\n", parsed: &Message{Command: "A"}},
+		{raw: " a", parsed: &Message{Command: "A"}},
+		{raw: ":"}, // empty prefix, no command
+		{raw: "@"}, // no space after the tags, no command
 	})
 }
 
@@ -851,6 +856,7 @@ func TestMessage_Validate(t *testing.T) {
 		{"unchanged", func(m *Message) {}, true},
 		{"no tags or prefix", func(m *Message) { m.Tags, m.Prefix = nil, nil }, true},
 		{"numeric command", func(m *Message) { m.Command = "001" }, true},
+		{"one-letter command", func(m *Message) { m.Command = "A" }, true},
 		{"empty last param", func(m *Message) { m.Params = []string{"#chan", ""} }, true},
 		{"15 params", func(m *Message) { m.Params = strings.Split(strings.Repeat("p ", 14)+"p", " ") }, true},
 		{"16 params", func(m *Message) { m.Params = strings.Split(strings.Repeat("p ", 15)+"p", " ") }, false},

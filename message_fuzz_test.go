@@ -118,17 +118,23 @@ func FuzzParseTags(f *testing.F) {
 	})
 }
 
-// FuzzValidate builds messages from arbitrary parts. The output must never
-// hold CR, LF or NUL, and a message that passes Validate must parse back to
-// exactly what was sent.
+// FuzzValidate builds messages from arbitrary parts, with 0, 1 or 2 params
+// (nparams mod 3). The output must never hold CR, LF or NUL, and a message that
+// passes Validate must parse back to exactly what was sent.
 func FuzzValidate(f *testing.F) {
-	f.Add("time", "12:00", "nick", "user", "host", "PRIVMSG", "#chan", "hello there")
-	f.Add("", "", "", "", "", "001", "me", ":)")
-	f.Add("a", "x\r\ny", "srv", "", "", "ping", "x", "")
-	f.Add("k", "\x00", "ni ck", "u", "h", "P1NG", ":x", "a\nb")
-	f.Add("0", "0", "0", "@", "0", "A", "0", "0") // '@' in the user once passed Validate
-	f.Fuzz(func(t *testing.T, tk, tv, name, user, host, cmd, p1, p2 string) {
-		m := &Message{Command: cmd, Params: []string{p1, p2}}
+	f.Add("time", "12:00", "nick", "user", "host", "PRIVMSG", "#chan", "hello there", uint8(2))
+	f.Add("", "", "", "", "", "001", "me", ":)", uint8(2))
+	f.Add("a", "x\r\ny", "srv", "", "", "ping", "x", "", uint8(2))
+	f.Add("k", "\x00", "ni ck", "u", "h", "P1NG", ":x", "a\nb", uint8(2))
+	f.Add("0", "0", "0", "@", "0", "A", "0", "0", uint8(2)) // '@' in the user once passed Validate
+	f.Add("", "", "", "", "", "PING", "a b", "", uint8(1))
+	f.Add("", "", "", "", "", "A", "", "", uint8(0)) // a one-letter command alone once couldn't be parsed
+	f.Fuzz(func(t *testing.T, tk, tv, name, user, host, cmd, p1, p2 string, nparams uint8) {
+		m := &Message{Command: cmd}
+		// No params is nil, as ParseMessage returns it
+		if n := nparams % 3; n > 0 {
+			m.Params = []string{p1, p2}[:n]
+		}
 		if tk != "" || tv != "" {
 			m.Tags = Tags{tk: tv}
 		}

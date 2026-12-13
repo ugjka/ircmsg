@@ -400,9 +400,10 @@ func upperASCII(s string) string {
 // changed, so other bytes, including any that aren't valid UTF-8, are kept.
 func ParseMessage(raw string) (m *Message) {
 
-	// Ignore empty messages, and any spaces before the message.
+	// Ignore empty messages, and any spaces before the message. One byte can
+	// still be a message: a one-letter command.
 	raw = strings.TrimLeft(strings.TrimFunc(raw, cutsetFunc), string(space))
-	if len(raw) < 2 {
+	if raw == "" {
 		return nil
 	}
 
