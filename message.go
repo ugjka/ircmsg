@@ -374,7 +374,8 @@ func splitParams(s string) (params []string) {
 }
 
 // ParseMessage takes a string and attempts to create a Message struct.
-// Returns nil if the Message is invalid.
+// Returns nil if the Message is invalid. Tags with an empty key don't make it
+// invalid: they are skipped, and Tags is nil if none are left.
 func ParseMessage(raw string) (m *Message) {
 
 	// Ignore empty messages, and any spaces before the message.
@@ -390,16 +391,15 @@ func ParseMessage(raw string) (m *Message) {
 	if raw[k] == tags {
 		// Tags end with a space
 		k = indexByte(raw, space)
-
-		// Tags must not be empty if the indicator is present
-		if k < 2 {
+		if k < 0 {
 			return nil
 		}
 
+		// IRCv3 forbids rejecting a message for an invalid tag key, so tags
+		// with an empty key are skipped, even if none are left, as in "@;".
 		m.Tags = ParseTags(raw[1:k])
-		// Nor may they all be empty, as in "@;"
 		if len(m.Tags) == 0 {
-			return nil
+			m.Tags = nil
 		}
 
 		// Skip the spaces at the end of the tags

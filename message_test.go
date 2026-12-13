@@ -598,10 +598,21 @@ func TestParseMessage_Tags(t *testing.T) {
 			raw:    "@;a=1; PING x",
 			parsed: &Message{Tags: Tags{"a": "1"}, Command: "PING", Params: []string{"x"}},
 		},
+		// IRCv3: an invalid tag key must not make the message invalid, even
+		// when no valid tag is left
+		{raw: "@; PING x", parsed: &Message{Command: "PING", Params: []string{"x"}}},
+		{raw: "@=x PING x", parsed: &Message{Command: "PING", Params: []string{"x"}}},
+		{raw: "@ PING x", parsed: &Message{Command: "PING", Params: []string{"x"}}},
+		{
+			raw:    "@=x;; :srv PING x",
+			parsed: &Message{Prefix: &Prefix{Name: "srv"}, Command: "PING", Params: []string{"x"}},
+		},
 		{raw: "@id=123 "},                    // nothing after the tags
 		{raw: "@id=123 :nick"},               // no space after the prefix
 		{raw: "@id=123 : PRIVMSG #chan :hi"}, // empty prefix
-		{raw: "@; PING x"},                   // only empty tags
+		{raw: "@id=123"},                     // no space after the tags
+		{raw: "@ "},                          // nothing after an empty tag
+		{raw: "@;"},
 	})
 }
 
