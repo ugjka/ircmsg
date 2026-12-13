@@ -424,7 +424,8 @@ func parseParams(s string) (params []string) {
 // upperASCII returns s with the ASCII letters a-z in upper case and every other
 // byte unchanged. strings.ToUpper follows Unicode rules instead, which can turn
 // an invalid command into a real one ("ınfo" into "INFO") and replaces bytes
-// that aren't valid UTF-8.
+// that aren't valid UTF-8. ParseMessage checks the command first, so that can't
+// happen there, but this is also cheaper.
 func upperASCII(s string) string {
 	for i := 0; i < len(s); i++ {
 		if 'a' <= s[i] && s[i] <= 'z' {
@@ -444,8 +445,8 @@ func upperASCII(s string) string {
 // Returns nil if the Message is invalid. Tags with an empty key don't make it
 // invalid: they are skipped, and Tags is nil if none are left.
 //
-// The command is returned in upper case. Only the ASCII letters a-z are
-// changed, so other bytes, including any that aren't valid UTF-8, are kept.
+// The command must be ASCII letters or three digits, as RFC 1459 defines it,
+// and is returned in upper case.
 //
 // There are at most 15 parameters. As RFC 2812 says, everything after the
 // 14th is the last one, spaces included, with or without a ':' before it.
@@ -511,12 +512,14 @@ func ParseMessage(raw string) (m *Message) {
 
 	// Find end of command
 	j = i + indexByte(raw[i:], space)
-
-	// Extract command
 	if j < i {
 		// No space, so no parameters
-		m.Command = upperASCII(raw[i:])
-		return m
+		j = len(raw)
+	}
+
+	// The command must be letters, or a three-digit numeric
+	if !validCommand(raw[i:j]) {
+		return nil
 	}
 	m.Command = upperASCII(raw[i:j])
 

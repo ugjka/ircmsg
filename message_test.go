@@ -755,21 +755,32 @@ func TestParseMessage_Params(t *testing.T) {
 	})
 }
 
-// TestParseMessage_Command checks that only ASCII letters in the command are
-// uppercased. strings.ToUpper would turn the first two into the real commands
-// INFO and STATS, and replace the invalid byte in the third.
+// TestParseMessage_Command checks that the command is uppercased, and that a
+// command that isn't letters or three digits makes the message invalid.
 func TestParseMessage_Command(t *testing.T) {
 	checkParse(t, []parseTest{
-		{raw: "ınfo x", parsed: &Message{Command: "ıNFO", Params: []string{"x"}}},   // dotless i
-		{raw: "ſtats x", parsed: &Message{Command: "ſTATS", Params: []string{"x"}}}, // long s
-		{raw: "\xffcmd x", parsed: &Message{Command: "\xffCMD", Params: []string{"x"}}},
 		{raw: "PrivMsg #a :hi", parsed: &Message{Command: "PRIVMSG", Params: []string{"#a", "hi"}}},
 		{raw: "001 me", parsed: &Message{Command: "001", Params: []string{"me"}}},
 		{raw: "a", parsed: &Message{Command: "A"}}, // one letter is a valid command
 		{raw: "a\r\n", parsed: &Message{Command: "A"}},
 		{raw: " a", parsed: &Message{Command: "A"}},
+		{raw: ":srv 005 me :are supported", parsed: &Message{
+			Prefix: &Prefix{Name: "srv"}, Command: "005", Params: []string{"me", "are supported"},
+		}},
 		{raw: ":"}, // empty prefix, no command
 		{raw: "@"}, // no space after the tags, no command
+		// Not letters or three digits. strings.ToUpper would have turned the
+		// first two into the real commands INFO and STATS.
+		{raw: "ınfo x"},  // dotless i
+		{raw: "ſtats x"}, // long s
+		{raw: "\xffcmd x"},
+		{raw: "P1NG x"},
+		{raw: "PRIV-MSG #a :hi"},
+		{raw: "01 x"},
+		{raw: "0001 x"},
+		{raw: "!!! x"},
+		{raw: ":nick !x y"},
+		{raw: "@a=1 @b=2 PING"}, // a second tags section isn't a command
 	})
 }
 
