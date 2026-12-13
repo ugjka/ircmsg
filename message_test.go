@@ -66,8 +66,7 @@ var messageTests = [...]*struct {
 			Params:  []string{"cm22.eng.umd.edu", "Server out of control"},
 		},
 		rawMessage: ":Trillian SQUIT cm22.eng.umd.edu :Server out of control",
-		rawPrefix:  "Trillian",
-		server:     true,
+		rawPrefix:  "Trillian", // an operator's nick in the RFC example, not a server
 	},
 	{
 		parsed: &Message{
@@ -351,10 +350,30 @@ func TestPrefix_IsServer(t *testing.T) {
 			continue
 		}
 
-		if test.server && !test.parsed.Prefix.IsServer() {
-			t.Errorf("Prefix %d should be recognized as a server!", i)
+		if got := test.parsed.Prefix.IsServer(); got != test.server {
+			t.Errorf("Prefix %d %q: IsServer() = %v, want %v", i, test.rawPrefix, got, test.server)
 		}
 
+	}
+
+	// A server name has a dot, which a nick can't have
+	for _, test := range []struct {
+		prefix string
+		server bool
+	}{
+		{"irc.libera.chat", true},
+		{"*.libera.chat", true}, // a hidden server name
+		{"tmi.twitch.tv", true},
+		{"nick", false},
+		{"Trillian", false},
+		{"localhost", false}, // no dot, so read as a nick
+		{"nick!user@host.example", false},
+		{"nick@host.example", false},
+		{"services.!user@host", false}, // a user makes it a hostmask, dot or not
+	} {
+		if got := ParsePrefix(test.prefix).IsServer(); got != test.server {
+			t.Errorf("ParsePrefix(%q).IsServer() = %v, want %v", test.prefix, got, test.server)
+		}
 	}
 }
 
