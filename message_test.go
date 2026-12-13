@@ -1041,12 +1041,19 @@ func TestMessage_ValidateTagKeys(t *testing.T) {
 	valid := []string{
 		"a", "msgid", "A-1", "+typing", "+draft/reply", "draft/multiline-concat",
 		"znc.in/server-time", "xn--e1afmkfd.org/foo", "+example.com/foo", "example/bar",
-		"draft/foo-0.2", // a dot in the name, from the spec's advice on versions
+		"draft/foo-0.2",                   // a dot in the name, from the spec's advice on versions
+		"0day.example/x", "a-b.example/x", // a label may start with a digit, or hold a hyphen
+		"-name", "name-", // the name isn't a DNS label: hyphens anywhere
+		strings.Repeat("a", 63) + ".example/x",
+		strings.Repeat(strings.Repeat("a", 63)+".", 3) + strings.Repeat("a", 61) + "/x", // 253 bytes
 	}
 	invalid := []string{
 		"", "+", "++a", "a+b", "x/+y", // '+' only once, at the start
 		"/a", "a/", "+/a", "a/b/c", // vendor and name can't be empty; one '/'
 		".com/a", "a..b/c", "a./b", // empty labels in the vendor
+		"-a.example/x", "a-.example/x", "example.-com/x", "example.com-/x", // hyphen at a label's edge
+		strings.Repeat("a", 64) + ".example/x",                                          // label over 63 bytes
+		strings.Repeat(strings.Repeat("a", 63)+".", 3) + strings.Repeat("a", 62) + "/x", // 254 bytes
 		"ä", `ä\b`, "a_b", "a:b", "a b", "a=b", "a;b", "a\r", "a\x00",
 	}
 	for _, keys := range []struct {

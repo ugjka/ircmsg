@@ -646,8 +646,8 @@ func (m *Message) build() ([]byte, int) {
 // holds a whole "nick!user@host" is rejected.
 //
 // Tag keys must follow the IRCv3 grammar: an optional '+' for client-only
-// tags, an optional vendor such as "example.com/" or "draft/", then a name of
-// ASCII letters, digits, hyphens and dots. Tag values must be valid UTF-8 and
+// tags, an optional vendor that is a DNS name, such as "example.com/" or
+// "draft/", then a name of ASCII letters, digits, hyphens and dots. Tag values must be valid UTF-8 and
 // must not hold NUL.
 //
 // Tags are checked against the IRCv3 limit for messages a client sends: 4094
@@ -725,24 +725,37 @@ func validCommand(c string) bool {
 }
 
 // validTagKey reports whether k is a tag key as IRCv3 defines it: an optional
-// '+', an optional vendor and '/', and a name. The vendor is a DNS name, a dot
-// separated list of non-empty labels made of ASCII letters, digits and hyphens.
-// The name is made of the same characters, plus dots: the grammar leaves dots
-// out, but the spec's advice for versioning names gives "draft/foo-0.2".
+// '+', an optional vendor and '/', and a name. The vendor is a DNS name, as
+// validVendor checks. The name is made of ASCII letters, digits, hyphens and
+// dots: the grammar leaves dots out, but the spec's advice for versioning
+// names gives "draft/foo-0.2".
 //
 // ParseMessage doesn't use this: IRCv3 forbids rejecting a message for an
 // invalid key, so it accepts any key that isn't empty.
 func validTagKey(k string) bool {
 	k = strings.TrimPrefix(k, "+")
 	if i := strings.IndexByte(k, '/'); i >= 0 {
-		for _, label := range strings.Split(k[:i], ".") {
-			if !tagKeyChars(label, false) {
-				return false
-			}
+		if !validVendor(k[:i]) {
+			return false
 		}
 		k = k[i+1:]
 	}
 	return tagKeyChars(k, true)
+}
+
+// validVendor reports whether v is a DNS name (RFC 1123 section 2.1): at most
+// 253 bytes, in labels of 1 to 63 ASCII letters, digits and hyphens, separated
+// by dots, with no hyphen at the start or end of a label.
+func validVendor(v string) bool {
+	if len(v) > 253 {
+		return false
+	}
+	for _, label := range strings.Split(v, ".") {
+		if len(label) > 63 || !tagKeyChars(label, false) || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+	}
+	return true
 }
 
 // tagKeyChars reports whether s is not empty and holds only ASCII letters,
