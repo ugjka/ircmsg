@@ -876,6 +876,12 @@ func TestMessage_Validate(t *testing.T) {
 		{"empty tag key", func(m *Message) { m.Tags[""] = "x" }, false},
 		{"space in tag key", func(m *Message) { m.Tags["a b"] = "x" }, false},
 		{"NUL in tag value", func(m *Message) { m.Tags["k"] = "a\x00b" }, false},
+		{"UTF-8 tag value", func(m *Message) { m.Tags["k"] = "café 😀" }, true},
+		{"invalid byte in tag value", func(m *Message) { m.Tags["k"] = "\xff" }, false},
+		{"Latin-1 tag value", func(m *Message) { m.Tags["k"] = "caf\xe9" }, false},
+		{"surrogate in tag value", func(m *Message) { m.Tags["k"] = "\xed\xa0\x80" }, false},
+		{"cut UTF-8 in tag value", func(m *Message) { m.Tags["k"] = "😀"[:3] }, false},
+		{"invalid UTF-8 in last param", func(m *Message) { m.Params[1] = "caf\xe9" }, true}, // only tags must be UTF-8
 		{"over the length limit", func(m *Message) { m.Params[1] = strings.Repeat("x", 500) }, false},
 		// "k=" plus the value: 4094 bytes of tag data is the most a client may send.
 		{"4094 bytes of tag data", func(m *Message) { m.Tags = Tags{"k": strings.Repeat("x", 4092)} }, true},

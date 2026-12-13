@@ -57,7 +57,7 @@ func cutsetFunc(r rune) bool {
 //	<key>           ::= [ <client_prefix> ] [ <vendor> '/' ] <key_name>
 //	<client_prefix> ::= '+'
 //	<key_name>      ::= <non-empty sequence of letters, digits, hyphens (`-`)>
-//	<escaped value> ::= <sequence of any characters except NUL, CR, LF, semicolon (`;`) and SPACE>
+//	<escaped value> ::= <sequence of zero or more utf8 characters except NUL, CR, LF, semicolon (`;`) and SPACE>
 //	<vendor>        ::= <host>
 type Tags map[string]string
 
@@ -609,7 +609,8 @@ func (m *Message) encode() ([]byte, int) {
 //
 // Tag keys must follow the IRCv3 grammar: an optional '+' for client-only
 // tags, an optional vendor such as "example.com/" or "draft/", then a name of
-// ASCII letters, digits, hyphens and dots.
+// ASCII letters, digits, hyphens and dots. Tag values must be valid UTF-8 and
+// must not hold NUL.
 //
 // Tags are checked against the IRCv3 limit for messages a client sends: 4094
 // bytes, not counting the '@' and the space after the tags. A server adding
@@ -621,6 +622,9 @@ func (m *Message) Validate() error {
 		}
 		if strings.IndexByte(v, 0) >= 0 {
 			return fmt.Errorf("ircmsg: NUL in the value of tag %q", k)
+		}
+		if !utf8.ValidString(v) {
+			return fmt.Errorf("ircmsg: value of tag %q isn't valid UTF-8", k)
 		}
 	}
 
