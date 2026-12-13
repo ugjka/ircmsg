@@ -607,12 +607,16 @@ func (m *Message) encode() ([]byte, int) {
 // The prefix must be split into its parts, as ParsePrefix does: a Name that
 // holds a whole "nick!user@host" is rejected.
 //
+// Tag keys must follow the IRCv3 grammar: an optional '+' for client-only
+// tags, an optional vendor such as "example.com/" or "draft/", then a name of
+// ASCII letters, digits, hyphens and dots.
+//
 // Tags are checked against the IRCv3 limit for messages a client sends: 4094
 // bytes, not counting the '@' and the space after the tags. A server adding
 // its own tags may send up to 8191 bytes, which Validate would reject.
 func (m *Message) Validate() error {
 	for k, v := range m.Tags {
-		if k == "" || strings.ContainsAny(k, "=; "+unsafeChars) {
+		if !validTagKey(k) {
 			return fmt.Errorf("ircmsg: invalid tag key %q", k)
 		}
 		if strings.IndexByte(v, 0) >= 0 {
@@ -669,4 +673,42 @@ func validCommand(c string) bool {
 		}
 	}
 	return letters > 0 && digits == 0 || letters == 0 && digits == 3
+}
+
+// validTagKey reports whether k is a tag key as IRCv3 defines it: an optional
+// '+', an optional vendor and '/', and a name. The vendor is a DNS name, a dot
+// separated list of non-empty labels made of ASCII letters, digits and hyphens.
+// The name is made of the same characters, plus dots: the grammar leaves dots
+// out, but the spec's advice for versioning names gives "draft/foo-0.2".
+//
+// ParseMessage doesn't use this: IRCv3 forbids rejecting a message for an
+// invalid key, so it accepts any key that isn't empty.
+func validTagKey(k string) bool {
+	k = strings.TrimPrefix(k, "+")
+	if i := strings.IndexByte(k, '/'); i >= 0 {
+		for _, label := range strings.Split(k[:i], ".") {
+			if !tagKeyChars(label, false) {
+				return false
+			}
+		}
+		k = k[i+1:]
+	}
+	return tagKeyChars(k, true)
+}
+
+// tagKeyChars reports whether s is not empty and holds only ASCII letters,
+// digits, hyphens and, if dots is true, dots.
+func tagKeyChars(s string, dots bool) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		switch c := s[i]; {
+		case 'a' <= c && c <= 'z', 'A' <= c && c <= 'Z', '0' <= c && c <= '9', c == '-':
+		case c == '.' && dots:
+		default:
+			return false
+		}
+	}
+	return true
 }

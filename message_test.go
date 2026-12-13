@@ -890,6 +890,33 @@ func TestMessage_Validate(t *testing.T) {
 	}
 }
 
+// TestMessage_ValidateTagKeys checks tag keys against the IRCv3 grammar. The
+// valid keys include the examples from the spec.
+func TestMessage_ValidateTagKeys(t *testing.T) {
+	valid := []string{
+		"a", "msgid", "A-1", "+typing", "+draft/reply", "draft/multiline-concat",
+		"znc.in/server-time", "xn--e1afmkfd.org/foo", "+example.com/foo", "example/bar",
+		"draft/foo-0.2", // a dot in the name, from the spec's advice on versions
+	}
+	invalid := []string{
+		"", "+", "++a", "a+b", "x/+y", // '+' only once, at the start
+		"/a", "a/", "+/a", "a/b/c", // vendor and name can't be empty; one '/'
+		".com/a", "a..b/c", "a./b", // empty labels in the vendor
+		"ä", `ä\b`, "a_b", "a:b", "a b", "a=b", "a;b", "a\r", "a\x00",
+	}
+	for _, keys := range []struct {
+		list  []string
+		valid bool
+	}{{valid, true}, {invalid, false}} {
+		for _, k := range keys.list {
+			m := &Message{Tags: Tags{k: "v"}, Command: "TAGMSG", Params: []string{"#chan"}}
+			if err := m.Validate(); (err == nil) != keys.valid {
+				t.Errorf("tag key %q: Validate() = %v, want valid: %v", k, err, keys.valid)
+			}
+		}
+	}
+}
+
 // -----
 // MESSAGE DECODE -> ENCODE
 // -----
