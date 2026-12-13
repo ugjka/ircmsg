@@ -24,6 +24,7 @@ const (
 
 	maxLength  = 510  // Maximum length without tags is 512 - 2 for the line endings.
 	maxTagData = 4094 // Maximum tag data a client may send, without '@' and the trailing space (IRCv3).
+	maxTags    = 8191 // Maximum size of the tags section a server may send, '@' and the trailing space included (IRCv3).
 	maxParams  = 15   // RFC 2812: anything after the 14th middle param is read as the last one.
 
 	// Characters that can't appear anywhere in a message: CR and LF end the
@@ -597,8 +598,17 @@ func (m *Message) String() string {
 // error that Validate returns for it. Unlike Bytes and String, it never
 // changes or cuts the message, so ParseMessage reads the line back as it was,
 // with the command in upper case.
+//
+// Encode is for a client. A server, which may send more tag data, should use
+// EncodeServer.
 func (m *Message) Encode() ([]byte, error) {
-	return m.validate()
+	return m.validate(false)
+}
+
+// EncodeServer is Encode for a server: it returns the error that
+// ValidateServer returns, and otherwise the same as Encode.
+func (m *Message) EncodeServer() ([]byte, error) {
+	return m.validate(true)
 }
 
 // build writes the message without applying the length limit. It returns the
@@ -663,15 +673,26 @@ func (m *Message) build() ([]byte, int) {
 //
 // Tags are checked against the IRCv3 limit for messages a client sends: 4094
 // bytes, not counting the '@' and the space after the tags. A server adding
-// its own tags may send up to 8191 bytes, which Validate would reject.
+// its own tags may send more, which Validate would reject: a server should use
+// ValidateServer.
 func (m *Message) Validate() error {
-	_, err := m.validate()
+	_, err := m.validate(false)
 	return err
 }
 
-// validate does the checks for Validate and, if they pass, returns the
-// message as Encode does, so Encode doesn't build it twice.
-func (m *Message) validate() ([]byte, error) {
+// ValidateServer is Validate for a server. It checks everything Validate does,
+// except that the tags may take up the IRCv3 limit for a server: 8191 bytes,
+// the '@' and the space after the tags included. That leaves room for the
+// server's own tags on a message from a client.
+func (m *Message) ValidateServer() error {
+	_, err := m.validate(true)
+	return err
+}
+
+// validate does the checks for Validate, or for ValidateServer if server is
+// true, and if they pass, returns the message as Encode does, so Encode
+// doesn't build it twice.
+func (m *Message) validate(server bool) ([]byte, error) {
 	for k, v := range m.Tags {
 		if !validTagKey(k) {
 			return nil, fmt.Errorf("ircmsg: invalid tag key %q", k)
@@ -709,7 +730,11 @@ func (m *Message) validate() ([]byte, error) {
 
 	out, start := m.build()
 	// start also counts the '@' and the space after the tags
-	if data := start - 2; data > maxTagData {
+	if server {
+		if start > maxTags {
+			return nil, fmt.Errorf("ircmsg: tags are %d bytes with the '@' and space, over the %d-byte limit", start, maxTags)
+		}
+	} else if data := start - 2; data > maxTagData {
 		return nil, fmt.Errorf("ircmsg: tags are %d bytes, over the %d-byte limit for clients", data, maxTagData)
 	}
 	if n := len(out) - start; n > maxLength {

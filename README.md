@@ -34,7 +34,7 @@ if err != nil {
 _, err = conn.Write(append(line, '\r', '\n'))
 ```
 
-`Encode` returns an error if the message isn't valid (see `Validate`), and doesn't add the line ending. A message it accepts is sent exactly as it is.
+`Encode` returns an error if the message isn't valid (see `Validate`), and doesn't add the line ending. A message it accepts is sent exactly as it is. It applies the IRCv3 tag limit for clients; a server, which may send more tag data, uses `EncodeServer` and `ValidateServer`.
 
 `String` and `Bytes` never fail, which suits logging. They remove CR, LF and NUL, so a value can't inject a second command, and cut the message to at most 510 bytes, not counting tags. Anything else invalid is written as it is, and that can change what a receiver reads, so don't use them for sending.
 

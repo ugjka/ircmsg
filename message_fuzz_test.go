@@ -228,6 +228,10 @@ func FuzzValidate(f *testing.F) {
 		if string(b) != s {
 			t.Fatalf("Encode() = %q, String() = %q", b, s)
 		}
+		// The server limits only allow more
+		if sb, err := m.EncodeServer(); err != nil || string(sb) != s {
+			t.Fatalf("EncodeServer() = %q, %v for a message Encode accepts as %q", sb, err, s)
+		}
 		if m.Len() != len(s) {
 			t.Fatalf("valid message was cut: Len()=%d, len(String())=%d", m.Len(), len(s))
 		}

@@ -1018,6 +1018,49 @@ func TestMessage_Validate(t *testing.T) {
 	}
 }
 
+// TestMessage_ValidateServer checks the server limit for tags: 8191 bytes, the
+// '@' and the space after the tags included. Everything else is checked as
+// Validate does.
+func TestMessage_ValidateServer(t *testing.T) {
+	// "@k=" plus the value plus " " is n+4 bytes
+	tagged := func(n int) *Message {
+		return &Message{Tags: Tags{"k": strings.Repeat("x", n)}, Command: "PING", Params: []string{"srv"}}
+	}
+	tests := []struct {
+		name           string
+		msg            *Message
+		client, server bool
+	}{
+		{"no tags", &Message{Command: "PING", Params: []string{"srv"}}, true, true},
+		{"4094 bytes of tag data", tagged(4092), true, true},
+		{"4095 bytes of tag data", tagged(4093), false, true},
+		{"8191-byte tags section", tagged(8187), false, true},
+		{"8192-byte tags section", tagged(8188), false, false},
+		{"space in middle param", &Message{Command: "PRIVMSG", Params: []string{"#a b", "hi"}}, false, false},
+		{"invalid command", &Message{Command: "P1NG"}, false, false},
+		{"message over 510 bytes", &Message{Command: "PRIVMSG", Params: []string{"#a", strings.Repeat("x", 510)}}, false, false},
+	}
+	for _, test := range tests {
+		m := test.msg
+		if err := m.Validate(); (err == nil) != test.client {
+			t.Errorf("%s: Validate() = %v, want valid: %v", test.name, err, test.client)
+		}
+		err := m.ValidateServer()
+		if (err == nil) != test.server {
+			t.Errorf("%s: ValidateServer() = %v, want valid: %v", test.name, err, test.server)
+		}
+		b, encErr := m.EncodeServer()
+		switch {
+		case fmt.Sprint(encErr) != fmt.Sprint(err):
+			t.Errorf("%s: EncodeServer() error = %v, ValidateServer() = %v", test.name, encErr, err)
+		case err != nil && b != nil:
+			t.Errorf("%s: EncodeServer() = %q with error %v, want nil", test.name, b, err)
+		case err == nil && string(b) != m.String():
+			t.Errorf("%s: EncodeServer() = %q, String() = %q", test.name, b, m.String())
+		}
+	}
+}
+
 // TestMessage_Encode checks that Encode refuses what String sends as it is,
 // and that its error shows the raw value, CR included.
 func TestMessage_Encode(t *testing.T) {
