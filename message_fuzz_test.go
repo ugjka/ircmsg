@@ -177,7 +177,9 @@ func FuzzValidate(f *testing.F) {
 	f.Add("k", "\x00", "ni ck", "u", "h", "P1NG", ":x", "a\nb", uint8(2))
 	f.Add("0", "0", "0", "@", "0", "A", "0", "0", uint8(2)) // '@' in the user once passed Validate
 	f.Add("", "", "", "", "", "PING", "a b", "", uint8(1))
-	f.Add("", "", "", "", "", "A", "", "", uint8(0)) // a one-letter command alone once couldn't be parsed
+	f.Add("", "", "", "", "", "A", "", "", uint8(0))      // a one-letter command alone once couldn't be parsed
+	f.Add("0", "", "", "0", "0", "0", "0", "0", uint8(2)) // no name, yet IsHostmask once said true
+	f.Add("0", "0", "", "", ".", "0", "0", "0", uint8(1)) // no name: "@." reads back as a server name
 	f.Fuzz(func(t *testing.T, tk, tv, name, user, host, cmd, p1, p2 string, nparams uint8) {
 		m := &Message{Command: cmd}
 		// No params is nil, as ParseMessage returns it
@@ -201,6 +203,16 @@ func FuzzValidate(f *testing.F) {
 			ps := p.String()
 			if p.Len() != len(ps) || string(p.Bytes()) != ps || !strings.HasPrefix(string(full[start:]), ":"+ps+" ") {
 				t.Fatalf("prefix %#v: String=%q Len=%d, message %q", p, ps, p.Len(), full)
+			}
+			// IsHostmask and IsServer agree with what is written, unless it
+			// reads back as other parts: a '!' or '@' inside a part shifts
+			// them, and with no name, a leading '!' or '@' joins the name
+			if name, _, _ := p.parts(); name != "" && !strings.ContainsAny(p.Name+p.User+p.Host, "!@") {
+				q := ParsePrefix(ps)
+				if p.IsHostmask() != q.IsHostmask() || p.IsServer() != q.IsServer() {
+					t.Fatalf("prefix %#v: IsHostmask=%v IsServer=%v, but %q gives %v %v",
+						p, p.IsHostmask(), p.IsServer(), ps, q.IsHostmask(), q.IsServer())
+				}
 			}
 		}
 		if m.Len() < len(s) {

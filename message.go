@@ -314,19 +314,30 @@ func (p *Prefix) String() (s string) {
 	return name
 }
 
-// IsHostmask returns true if this prefix looks like a user hostmask.
+// IsHostmask returns true if this prefix looks like a user hostmask: it has a
+// name, a user and a host. Like IsServer, it looks at the prefix as String
+// writes it, with CR, LF and NUL removed.
 // It returns false for a nil prefix.
 func (p *Prefix) IsHostmask() bool {
-	return p != nil && len(p.User) > 0 && len(p.Host) > 0
+	if p == nil {
+		return false
+	}
+	name, user, host := p.parts()
+	return name != "" && user != "" && host != ""
 }
 
 // IsServer returns true if this prefix looks like a server name: it has no
 // user or host, and its name has a dot. Nicknames can't contain dots (RFC 2812
 // section 2.3.1), so a bare nick isn't taken for a server. A server name
-// without a dot, such as "localhost", is read as a nick.
+// without a dot, such as "localhost", is read as a nick. Like IsHostmask, it
+// looks at the prefix as String writes it, with CR, LF and NUL removed.
 // It returns false for a nil prefix.
 func (p *Prefix) IsServer() bool {
-	return p != nil && p.User == "" && p.Host == "" && strings.Contains(p.Name, ".")
+	if p == nil {
+		return false
+	}
+	name, user, host := p.parts()
+	return user == "" && host == "" && strings.Contains(name, ".")
 }
 
 // writeTo is an utility function to write the prefix to the bytes.Buffer in Message.String().

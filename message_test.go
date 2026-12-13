@@ -464,7 +464,8 @@ func TestPrefix_Nil(t *testing.T) {
 }
 
 // TestPrefix_UnsafeChars checks that String, Bytes and Len remove CR, LF and
-// NUL, as a message does when it writes the prefix.
+// NUL, as a message does when it writes the prefix, and that IsHostmask and
+// IsServer agree with what String writes.
 func TestPrefix_UnsafeChars(t *testing.T) {
 	tests := []struct {
 		prefix *Prefix
@@ -474,9 +475,18 @@ func TestPrefix_UnsafeChars(t *testing.T) {
 		{&Prefix{Name: "nick", User: "\r\n", Host: "host"}, "nick@host"}, // empty user: no '!'
 		{&Prefix{Name: "nick", User: "user", Host: "\x00"}, "nick!user"}, // empty host: no '@'
 		{&Prefix{Name: "\r\n"}, ""},
+		{&Prefix{Name: "\r", User: "u", Host: "h"}, "!u@h"},                             // no name: not a hostmask
+		{&Prefix{Name: "n", User: "\r", Host: "h"}, "n@h"},                              // not a hostmask
+		{&Prefix{Name: "irc.example.org", User: "\r", Host: "\x00"}, "irc.example.org"}, // a server
 	}
 	for _, test := range tests {
 		p := test.prefix
+		if got, want := p.IsHostmask(), ParsePrefix(test.want).IsHostmask(); got != want {
+			t.Errorf("%#v: IsHostmask() = %v, but %q is %v", p, got, test.want, want)
+		}
+		if got, want := p.IsServer(), ParsePrefix(test.want).IsServer(); got != want {
+			t.Errorf("%#v: IsServer() = %v, but %q is %v", p, got, test.want, want)
+		}
 		if s := p.String(); s != test.want {
 			t.Errorf("%#v: String() = %q, want %q", p, s, test.want)
 		}
