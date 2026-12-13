@@ -395,16 +395,30 @@ func skipSpaces(s string, i int) int {
 	return i
 }
 
-// splitParams splits s into middle parameters. RFC 1459 treats a run of
-// spaces as one separator, so empty parameters are dropped, including any
-// from spaces at the start or end. It returns nil if there are none.
-func splitParams(s string) (params []string) {
-	for _, p := range strings.Split(s, string(space)) {
-		if p != "" {
-			params = append(params, p)
+// parseParams splits s, the rest of the line after the command, into
+// parameters. RFC 1459 treats a run of spaces as one separator, so spaces
+// before a parameter are skipped, and so are any at the end that aren't part
+// of the last one. A parameter starting with ':' is the last one and runs to
+// the end of the line. So does the one after the 14th, with or without a ':',
+// as RFC 2812 says. It returns nil if there are no parameters.
+func parseParams(s string) (params []string) {
+	for {
+		s = s[skipSpaces(s, 0):]
+		switch {
+		case s == "":
+			return params
+		case s[0] == prefix:
+			return append(params, s[1:])
+		case len(params) == maxParams-1:
+			return append(params, s)
 		}
+		i := strings.IndexByte(s, space)
+		if i < 0 {
+			return append(params, s)
+		}
+		params = append(params, s[:i])
+		s = s[i:]
 	}
-	return params
 }
 
 // upperASCII returns s with the ASCII letters a-z in upper case and every other
@@ -432,6 +446,9 @@ func upperASCII(s string) string {
 //
 // The command is returned in upper case. Only the ASCII letters a-z are
 // changed, so other bytes, including any that aren't valid UTF-8, are kept.
+//
+// There are at most 15 parameters. As RFC 2812 says, everything after the
+// 14th is the last one, spaces included, with or without a ':' before it.
 func ParseMessage(raw string) (m *Message) {
 
 	// Ignore empty messages, and any spaces before the message. One byte can
@@ -496,42 +513,14 @@ func ParseMessage(raw string) (m *Message) {
 	j = i + indexByte(raw[i:], space)
 
 	// Extract command
-	if j > i {
-		m.Command = upperASCII(raw[i:j])
-	} else {
+	if j < i {
+		// No space, so no parameters
 		m.Command = upperASCII(raw[i:])
-
-		// We're done here!
 		return m
 	}
+	m.Command = upperASCII(raw[i:j])
 
-	// Find prefix for trailer. Note that because we need to match the trailing
-	// argument even if it's the only one, we can't skip the space until we've
-	// searched for it.
-	i = strings.Index(raw[j:], " :")
-
-	// Skip the space
-	j++
-
-	if i < 0 {
-
-		// There is no trailing argument!
-		m.Params = splitParams(raw[j:])
-
-		// We're done here!
-		return m
-	}
-
-	// Compensate for index on substring. Note that we skipped the space after
-	// looking for i, so we need to subtract 1 to account for that.
-	i = i + j - 1
-
-	// Check if we need to parse arguments.
-	if i > j {
-		m.Params = splitParams(raw[j:i])
-	}
-
-	m.Params = append(m.Params, raw[i+2:])
+	m.Params = parseParams(raw[j:])
 
 	return m
 }

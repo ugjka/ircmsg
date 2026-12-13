@@ -16,8 +16,8 @@ import (
 // inputs as regular tests; "go test -fuzz=FuzzName" searches for new failures.
 
 // FuzzParseMessage checks that parsing never panics, that every message it
-// accepts has a usable command, no empty middle param and Tags that are either
-// nil or not empty, and that Len and String agree.
+// accepts has a usable command, at most 15 params, no empty middle param and
+// Tags that are either nil or not empty, and that Len and String agree.
 func FuzzParseMessage(f *testing.F) {
 	for _, s := range []string{
 		"PING :x",
@@ -26,6 +26,7 @@ func FuzzParseMessage(f *testing.F) {
 		"  @a  :n  X",
 		`@k=a\sb;c PING srv`,
 		"CMD a  b :c d",
+		"CMD 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 :17",
 		"@a=b ",
 		"@a=b :nick",
 		"@; PING x",
@@ -45,6 +46,9 @@ func FuzzParseMessage(f *testing.F) {
 		}
 		if m.Command == "" || strings.Contains(m.Command, " ") {
 			t.Fatalf("bad command %q from %q", m.Command, raw)
+		}
+		if len(m.Params) > maxParams {
+			t.Fatalf("%d params from %q", len(m.Params), raw)
 		}
 		for i := 0; i < len(m.Params)-1; i++ {
 			if m.Params[i] == "" || strings.Contains(m.Params[i], " ") {

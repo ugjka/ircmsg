@@ -731,6 +731,30 @@ func TestParseMessage_Spaces(t *testing.T) {
 	})
 }
 
+// TestParseMessage_Params checks the RFC 2812 limit of 15 parameters:
+// everything after the 14th middle parameter is the last one, with or without
+// a ':' before it.
+func TestParseMessage_Params(t *testing.T) {
+	const mids = "a b c d e f g h i j k l m n" // 14 middle params
+	with := func(last ...string) []string { return append(strings.Split(mids, " "), last...) }
+	msg := func(params ...string) *Message { return &Message{Command: "CMD", Params: params} }
+	checkParse(t, []parseTest{
+		{raw: "CMD " + mids + " rest of line", parsed: msg(with("rest of line")...)},
+		{raw: "CMD " + mids + " o p", parsed: msg(with("o p")...)}, // 16 words
+		{raw: "CMD " + mids + " o", parsed: msg(with("o")...)},     // 15 words, as before
+		{raw: "CMD " + mids + " :rest", parsed: msg(with("rest")...)},
+		{raw: "CMD " + mids + " ::x", parsed: msg(with(":x")...)},
+		{raw: "CMD " + mids + "   rest", parsed: msg(with("rest")...)},     // spaces before it are skipped
+		{raw: "CMD " + mids + " a :b c ", parsed: msg(with("a :b c ")...)}, // all of it, as it is
+		{raw: "CMD " + mids + " :", parsed: msg(with("")...)},
+		{raw: "CMD " + mids + "   ", parsed: msg(with()...)}, // nothing after the 14th
+		{
+			raw:    "CMD a b c d e f g h i j k l m x :y z", // 13 middles, then as usual
+			parsed: msg("a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "x", "y z"),
+		},
+	})
+}
+
 // TestParseMessage_Command checks that only ASCII letters in the command are
 // uppercased. strings.ToUpper would turn the first two into the real commands
 // INFO and STATS, and replace the invalid byte in the third.
