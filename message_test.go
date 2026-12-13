@@ -990,9 +990,48 @@ func TestMessage_Validate(t *testing.T) {
 	for _, test := range tests {
 		m := valid()
 		test.edit(m)
-		if err := m.Validate(); (err == nil) != test.valid {
+		err := m.Validate()
+		if (err == nil) != test.valid {
 			t.Errorf("%s: Validate() = %v, want valid: %v", test.name, err, test.valid)
 		}
+
+		// Encode gives the same error, or the same line as String
+		b, encErr := m.Encode()
+		switch {
+		case fmt.Sprint(encErr) != fmt.Sprint(err):
+			t.Errorf("%s: Encode() error = %v, Validate() = %v", test.name, encErr, err)
+		case err != nil && b != nil:
+			t.Errorf("%s: Encode() = %q with error %v, want nil", test.name, b, err)
+		case err == nil && string(b) != m.String():
+			t.Errorf("%s: Encode() = %q, String() = %q", test.name, b, m.String())
+		}
+	}
+}
+
+// TestMessage_Encode checks that Encode refuses what String sends as it is,
+// and that its error shows the raw value, CR included.
+func TestMessage_Encode(t *testing.T) {
+	m := &Message{Command: "PRIVMSG", Params: []string{"two words", "hi"}}
+	if s := m.String(); s != "PRIVMSG two words hi" {
+		t.Errorf("String() = %q", s)
+	}
+	if b, err := m.Encode(); err == nil {
+		t.Errorf("Encode() = %q, want an error", b)
+	}
+
+	m = &Message{Prefix: &Prefix{Name: "ni\rck"}, Command: "PING"}
+	_, err := m.Encode()
+	if err == nil || !strings.Contains(err.Error(), `"ni\rck"`) {
+		t.Errorf("Encode() error = %v, want it to show the name with its CR", err)
+	}
+
+	m = &Message{Command: "privmsg", Params: []string{"#chan", "hello there"}}
+	b, err := m.Encode()
+	if err != nil || string(b) != "privmsg #chan :hello there" {
+		t.Errorf("Encode() = %q, %v", b, err)
+	}
+	if p := ParseMessage(string(b)); p == nil || p.Command != "PRIVMSG" || !reflect.DeepEqual(p.Params, m.Params) {
+		t.Errorf("Encode() = %q parses as %#v", b, p)
 	}
 }
 

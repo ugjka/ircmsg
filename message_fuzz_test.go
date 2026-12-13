@@ -6,6 +6,7 @@
 package ircmsg
 
 import (
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -56,7 +57,7 @@ func FuzzParseMessage(f *testing.F) {
 			}
 		}
 
-		full, start := m.encode()
+		full, start := m.build()
 		out := m.String()
 		if m.Len() != len(full) || !strings.HasPrefix(string(full), out) {
 			t.Fatalf("Len()=%d, String()=%q, full encoding %q", m.Len(), out, full)
@@ -196,7 +197,7 @@ func FuzzValidate(f *testing.F) {
 		}
 		if p := m.Prefix; p != nil {
 			// The message writes the prefix as Prefix.String does
-			full, start := m.encode()
+			full, start := m.build()
 			ps := p.String()
 			if p.Len() != len(ps) || string(p.Bytes()) != ps || !strings.HasPrefix(string(full[start:]), ":"+ps+" ") {
 				t.Fatalf("prefix %#v: String=%q Len=%d, message %q", p, ps, p.Len(), full)
@@ -205,8 +206,15 @@ func FuzzValidate(f *testing.F) {
 		if m.Len() < len(s) {
 			t.Fatalf("Len()=%d is less than len(String())=%d", m.Len(), len(s))
 		}
-		if m.Validate() != nil {
+		b, encErr := m.Encode()
+		if err := m.Validate(); fmt.Sprint(encErr) != fmt.Sprint(err) || err != nil && b != nil {
+			t.Fatalf("Encode() = %q, %v; Validate() = %v", b, encErr, err)
+		}
+		if encErr != nil {
 			return
+		}
+		if string(b) != s {
+			t.Fatalf("Encode() = %q, String() = %q", b, s)
 		}
 		if m.Len() != len(s) {
 			t.Fatalf("valid message was cut: Len()=%d, len(String())=%d", m.Len(), len(s))

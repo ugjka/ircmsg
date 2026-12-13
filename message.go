@@ -532,7 +532,7 @@ func ParseMessage(raw string) (m *Message) {
 // tags included. It does not apply the length limit that Bytes and String
 // enforce, so it can be larger than len(m.String()).
 func (m *Message) Len() int {
-	out, _ := m.encode()
+	out, _ := m.build()
 	return len(out)
 }
 
@@ -546,10 +546,10 @@ func (m *Message) Len() int {
 // CR, LF and NUL are removed, since they would end the line early or aren't
 // allowed (in tag values, CR and LF are escaped instead). A tag whose key is
 // then empty, or the same as another key, is skipped. Other invalid values,
-// such as a middle parameter containing a space, are written as they are. Use
-// Validate to check a message before sending it.
+// such as a middle parameter containing a space, are written as they are. To
+// send a message, use Encode, which returns an error for those instead.
 func (m *Message) Bytes() []byte {
-	out, start := m.encode()
+	out, start := m.build()
 
 	// We need the limit the buffer length.
 	if len(out)-start > maxLength {
@@ -576,13 +576,23 @@ func cutPoint(b []byte, cut int) int {
 }
 
 // String returns a string representation of this message, encoded as by Bytes.
+// It never fails, which suits logging and printing; to send a message, use
+// Encode.
 func (m *Message) String() string {
 	return string(m.Bytes())
 }
 
-// encode writes the message without applying the length limit. It returns the
+// Encode returns the message as it is sent, without the line ending, or the
+// error that Validate returns for it. Unlike Bytes and String, it never
+// changes or cuts the message, so ParseMessage reads the line back as it was,
+// with the command in upper case.
+func (m *Message) Encode() ([]byte, error) {
+	return m.validate()
+}
+
+// build writes the message without applying the length limit. It returns the
 // bytes and the index where the part after the tags begins.
-func (m *Message) encode() ([]byte, int) {
+func (m *Message) build() ([]byte, int) {
 	buffer := new(bytes.Buffer)
 
 	// Message tags (writeTo adds the leading '@'), unless there are none to
@@ -626,10 +636,11 @@ func (m *Message) encode() ([]byte, int) {
 	return buffer.Bytes(), start
 }
 
-// Validate checks that m can be sent as it is. Bytes and String never fail:
-// they remove CR, LF and NUL, skip tags whose key is then empty or repeated,
-// cut the message at the length limit, and write other invalid values as they
-// are. So a message that fails Validate may arrive changed or be misread.
+// Validate checks that m can be sent as it is. Encode makes the same checks.
+// Bytes and String never fail: they remove CR, LF and NUL, skip tags whose key
+// is then empty or repeated, cut the message at the length limit, and write
+// other invalid values as they are. So a message that fails Validate may arrive
+// changed or be misread.
 //
 // The prefix must be split into its parts, as ParsePrefix does: a Name that
 // holds a whole "nick!user@host" is rejected.
@@ -643,50 +654,57 @@ func (m *Message) encode() ([]byte, int) {
 // bytes, not counting the '@' and the space after the tags. A server adding
 // its own tags may send up to 8191 bytes, which Validate would reject.
 func (m *Message) Validate() error {
+	_, err := m.validate()
+	return err
+}
+
+// validate does the checks for Validate and, if they pass, returns the
+// message as Encode does, so Encode doesn't build it twice.
+func (m *Message) validate() ([]byte, error) {
 	for k, v := range m.Tags {
 		if !validTagKey(k) {
-			return fmt.Errorf("ircmsg: invalid tag key %q", k)
+			return nil, fmt.Errorf("ircmsg: invalid tag key %q", k)
 		}
 		if strings.IndexByte(v, 0) >= 0 {
-			return fmt.Errorf("ircmsg: NUL in the value of tag %q", k)
+			return nil, fmt.Errorf("ircmsg: NUL in the value of tag %q", k)
 		}
 		if !utf8.ValidString(v) {
-			return fmt.Errorf("ircmsg: value of tag %q isn't valid UTF-8", k)
+			return nil, fmt.Errorf("ircmsg: value of tag %q isn't valid UTF-8", k)
 		}
 	}
 
 	if p := m.Prefix; p != nil {
 		// '!' and '@' separate the parts, so inside one they shift the rest
 		if p.Name == "" || strings.ContainsAny(p.Name+p.User+p.Host, " !@"+unsafeChars) {
-			return fmt.Errorf("ircmsg: invalid prefix %q", p.String())
+			return nil, fmt.Errorf("ircmsg: invalid prefix: name %q, user %q, host %q", p.Name, p.User, p.Host)
 		}
 	}
 
 	if !validCommand(m.Command) {
-		return fmt.Errorf("ircmsg: invalid command %q", m.Command)
+		return nil, fmt.Errorf("ircmsg: invalid command %q", m.Command)
 	}
 
 	if len(m.Params) > maxParams {
-		return fmt.Errorf("ircmsg: %d parameters, over the limit of %d", len(m.Params), maxParams)
+		return nil, fmt.Errorf("ircmsg: %d parameters, over the limit of %d", len(m.Params), maxParams)
 	}
 
 	for i, param := range m.Params {
 		middle := i < len(m.Params)-1
 		if strings.ContainsAny(param, unsafeChars) ||
 			middle && (param == "" || param[0] == ':' || strings.IndexByte(param, space) >= 0) {
-			return fmt.Errorf("ircmsg: invalid parameter %d: %q", i, param)
+			return nil, fmt.Errorf("ircmsg: invalid parameter %d: %q", i, param)
 		}
 	}
 
-	out, start := m.encode()
+	out, start := m.build()
 	// start also counts the '@' and the space after the tags
 	if data := start - 2; data > maxTagData {
-		return fmt.Errorf("ircmsg: tags are %d bytes, over the %d-byte limit for clients", data, maxTagData)
+		return nil, fmt.Errorf("ircmsg: tags are %d bytes, over the %d-byte limit for clients", data, maxTagData)
 	}
 	if n := len(out) - start; n > maxLength {
-		return fmt.Errorf("ircmsg: message is %d bytes, over the %d-byte limit", n, maxLength)
+		return nil, fmt.Errorf("ircmsg: message is %d bytes, over the %d-byte limit", n, maxLength)
 	}
-	return nil
+	return out, nil
 }
 
 // validCommand reports whether c is a command as RFC 1459 defines it: one or

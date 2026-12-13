@@ -27,13 +27,16 @@ msg := &ircmsg.Message{
 	Command: "PRIVMSG",
 	Params:  []string{channel, text},
 }
-if err := msg.Validate(); err != nil {
-	return err
+line, err := msg.Encode()
+if err != nil {
+	return err // not a valid message, such as a space in a parameter before the last
 }
-fmt.Fprintf(conn, "%s\r\n", msg)
+_, err = conn.Write(append(line, '\r', '\n'))
 ```
 
-`String` and `Bytes` don't add the line ending, and they never fail. They remove CR, LF and NUL, so a value can't inject a second command, and they cut the message to at most 510 bytes, not counting tags. Anything else invalid is sent as it is, such as a space in a parameter before the last one, and that can change what the receiver reads. Call `Validate` before sending a message built from user input.
+`Encode` returns an error if the message isn't valid (see `Validate`), and doesn't add the line ending. A message it accepts is sent exactly as it is.
+
+`String` and `Bytes` never fail, which suits logging. They remove CR, LF and NUL, so a value can't inject a second command, and cut the message to at most 510 bytes, not counting tags. Anything else invalid is written as it is, and that can change what a receiver reads, so don't use them for sending.
 
 ## Warning
 

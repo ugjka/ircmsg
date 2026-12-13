@@ -14,19 +14,20 @@
 //	}
 //	fmt.Println(msg.Command, msg.Params)
 //
-// To send a message, check it with Validate, then add the line ending, which
-// String doesn't:
+// To send a message, use Encode, which returns an error if the message isn't
+// valid, and add the line ending:
 //
 //	msg := &ircmsg.Message{
 //		Command: "PRIVMSG",
 //		Params:  []string{channel, text},
 //	}
-//	if err := msg.Validate(); err != nil {
+//	line, err := msg.Encode()
+//	if err != nil {
 //		return err
 //	}
-//	fmt.Fprintf(conn, "%s\r\n", msg)
+//	_, err = conn.Write(append(line, '\r', '\n'))
 //
-// String never fails: it removes CR, LF and NUL and cuts the message at the
-// length limit, but sends anything else that is invalid as it is. Validate
-// catches those cases.
+// String and Bytes never fail, which suits logging: they remove CR, LF and NUL
+// and cut the message at the length limit, but write anything else that is
+// invalid as it is.
 package ircmsg
