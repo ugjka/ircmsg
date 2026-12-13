@@ -118,6 +118,50 @@ func FuzzParseTags(f *testing.F) {
 	})
 }
 
+// FuzzTagKeys checks keys that removing CR, LF and NUL can make the same: each
+// is written once, a key that needed no change keeps its own value, and the
+// output doesn't depend on map order.
+func FuzzTagKeys(f *testing.F) {
+	f.Add("a", "a\r", "\ra")
+	f.Add("a\r", "a\n", "b")
+	f.Add("\r", "\x00", "")
+	f.Fuzz(func(t *testing.T, k1, k2, k3 string) {
+		// Keys aren't escaped, so these would break the output apart
+		if strings.ContainsAny(k1+k2+k3, "=; ") {
+			return
+		}
+		tags := Tags{k1: "1", k2: "2", k3: "3"}
+		s := tags.String()
+		for i := 0; i < 10; i++ {
+			if again := tags.String(); again != s {
+				t.Fatalf("%#v encoded as %q, then %q", tags, s, again)
+			}
+		}
+		if strings.ContainsAny(s, unsafeChars) {
+			t.Fatalf("%#v encoded as %q", tags, s)
+		}
+		got := Tags{}
+		if s != "" {
+			got = ParseTags(s[1:])
+			if n := strings.Count(s, ";") + 1; len(got) != n {
+				t.Fatalf("%#v encoded as %q: a key is repeated", tags, s)
+			}
+		}
+		for k, v := range tags {
+			c := strings.NewReplacer("\r", "", "\n", "", "\x00", "").Replace(k)
+			if c == "" {
+				continue
+			}
+			if _, ok := got[c]; !ok {
+				t.Fatalf("%#v encoded as %q: no key %q", tags, s, c)
+			}
+			if c == k && got[c] != v {
+				t.Fatalf("%#v encoded as %q: %q = %q, want %q", tags, s, k, got[c], v)
+			}
+		}
+	})
+}
+
 // FuzzValidate builds messages from arbitrary parts, with 0, 1 or 2 params
 // (nparams mod 3). The output must never hold CR, LF or NUL, and a message that
 // passes Validate must parse back to exactly what was sent.
@@ -145,6 +189,14 @@ func FuzzValidate(f *testing.F) {
 		s := m.String()
 		if strings.ContainsAny(s, unsafeChars) {
 			t.Fatalf("unsafe output %q", s)
+		}
+		if p := m.Prefix; p != nil {
+			// The message writes the prefix as Prefix.String does
+			full, start := m.encode()
+			ps := p.String()
+			if p.Len() != len(ps) || string(p.Bytes()) != ps || !strings.HasPrefix(string(full[start:]), ":"+ps+" ") {
+				t.Fatalf("prefix %#v: String=%q Len=%d, message %q", p, ps, p.Len(), full)
+			}
 		}
 		if m.Len() < len(s) {
 			t.Fatalf("Len()=%d is less than len(String())=%d", m.Len(), len(s))

@@ -444,6 +444,36 @@ func TestPrefix_Nil(t *testing.T) {
 	}
 }
 
+// TestPrefix_UnsafeChars checks that String, Bytes and Len remove CR, LF and
+// NUL, as a message does when it writes the prefix.
+func TestPrefix_UnsafeChars(t *testing.T) {
+	tests := []struct {
+		prefix *Prefix
+		want   string
+	}{
+		{&Prefix{Name: "ni\rck", User: "us\ner", Host: "ho\x00st"}, "nick!user@host"},
+		{&Prefix{Name: "nick", User: "\r\n", Host: "host"}, "nick@host"}, // empty user: no '!'
+		{&Prefix{Name: "nick", User: "user", Host: "\x00"}, "nick!user"}, // empty host: no '@'
+		{&Prefix{Name: "\r\n"}, ""},
+	}
+	for _, test := range tests {
+		p := test.prefix
+		if s := p.String(); s != test.want {
+			t.Errorf("%#v: String() = %q, want %q", p, s, test.want)
+		}
+		if b := string(p.Bytes()); b != test.want {
+			t.Errorf("%#v: Bytes() = %q, want %q", p, b, test.want)
+		}
+		if n := p.Len(); n != len(test.want) {
+			t.Errorf("%#v: Len() = %d, want %d", p, n, len(test.want))
+		}
+		m := &Message{Prefix: p, Command: "PING"}
+		if s, want := m.String(), ":"+test.want+" PING"; s != want {
+			t.Errorf("%#v: message String() = %q, want %q", p, s, want)
+		}
+	}
+}
+
 // -----
 // MESSAGE
 // -----
@@ -826,6 +856,22 @@ func TestMessage_UnsafeChars(t *testing.T) {
 			// A key with nothing left is skipped like an empty one.
 			msg:  &Message{Tags: Tags{"\r\n": "v"}, Command: "PING", Params: []string{"srv"}},
 			want: "PING srv",
+		},
+		{
+			// A key that becomes the same as another is skipped: a key that
+			// needed no change wins, wherever it sorts.
+			msg:  &Message{Tags: Tags{"a": "1", "a\r": "2", "\ra": "3"}, Command: "PING"},
+			want: "@a=1 PING",
+		},
+		{
+			// Otherwise the first in sorted order wins: "a\n" sorts before "a\r".
+			msg:  &Message{Tags: Tags{"a\r": "1", "a\n": "2", "b": "3"}, Command: "PING"},
+			want: "@a=2;b=3 PING",
+		},
+		{
+			// An empty user is left out with its '!'.
+			msg:  &Message{Prefix: &Prefix{Name: "nick", User: "\r\n", Host: "host"}, Command: "PING"},
+			want: ":nick@host PING",
 		},
 	}
 	for _, test := range tests {

@@ -146,8 +146,9 @@ func (t Tags) writable() bool {
 // writeTo is an utility function to write the tags list to a bytes.Buffer.
 // CR, LF and NUL are removed from keys, and NUL from values, where CR and LF
 // are escaped. Tags whose key is then empty are skipped, since they can't be
-// parsed back. Tags are written sorted by key, so the output is always the
-// same.
+// parsed back. So is a key that becomes the same as another: a key that
+// needed no change wins, or else the first in sorted order. Tags are written
+// sorted by key, so the output is always the same.
 func (t Tags) writeTo(buffer *bytes.Buffer) {
 	buffer.WriteByte(tags)
 
@@ -157,12 +158,22 @@ func (t Tags) writeTo(buffer *bytes.Buffer) {
 	}
 	sort.Strings(keys)
 
+	var stripped map[string]bool // keys written after removing characters
 	first := true
 	for _, k := range keys {
 		v := t[k]
-		k = unsafeStripper.Replace(k)
 		if k == "" {
 			continue
+		}
+		if c := unsafeStripper.Replace(k); c != k {
+			if _, clean := t[c]; c == "" || clean || stripped[c] {
+				continue
+			}
+			if stripped == nil {
+				stripped = make(map[string]bool)
+			}
+			stripped[c] = true
+			k = c
 		}
 		if !first {
 			buffer.WriteByte(tagsSeparator)
@@ -239,24 +250,42 @@ func ParsePrefix(raw string) (p *Prefix) {
 	return p
 }
 
+// parts returns the parts of p with CR, LF and NUL removed, as they are
+// written. A part that is then empty is left out, with its '!' or '@'.
+func (p *Prefix) parts() (name, user, host string) {
+	return stripUnsafe(p.Name), stripUnsafe(p.User), stripUnsafe(p.Host)
+}
+
+// stripUnsafe removes unsafeChars from s. Most strings have none, and looking
+// for them first is cheaper than calling unsafeStripper.
+func stripUnsafe(s string) string {
+	for i := 0; i < len(s); i++ {
+		if c := s[i]; c == '\r' || c == '\n' || c == 0 {
+			return unsafeStripper.Replace(s)
+		}
+	}
+	return s
+}
+
 // Len calculates the length of the string representation of this prefix.
 // It returns 0 for a nil prefix.
 func (p *Prefix) Len() (length int) {
 	if p == nil {
 		return 0
 	}
-	length = len(p.Name)
-	if len(p.User) > 0 {
-		length = length + len(p.User) + 1
+	name, user, host := p.parts()
+	length = len(name)
+	if len(user) > 0 {
+		length = length + len(user) + 1
 	}
-	if len(p.Host) > 0 {
-		length = length + len(p.Host) + 1
+	if len(host) > 0 {
+		length = length + len(host) + 1
 	}
 	return
 }
 
-// Bytes returns a []byte representation of this prefix, or nil for a nil
-// prefix.
+// Bytes returns a []byte representation of this prefix, as String, or nil for
+// a nil prefix.
 func (p *Prefix) Bytes() []byte {
 	if p == nil {
 		return nil
@@ -265,21 +294,24 @@ func (p *Prefix) Bytes() []byte {
 }
 
 // String returns a string representation of this prefix, or "" for a nil
-// prefix.
+// prefix. CR, LF and NUL are removed, as Message.String does.
 func (p *Prefix) String() (s string) {
 	if p == nil {
 		return ""
 	}
 	// Benchmarks revealed that in this case simple string concatenation
-	// is actually faster than using a ByteBuffer as in (*Message).String()
-	s = p.Name
-	if len(p.User) > 0 {
-		s = s + string(prefixUser) + p.User
+	// is actually faster than using a ByteBuffer as in (*Message).String().
+	// One concatenation per case means one allocation.
+	name, user, host := p.parts()
+	switch {
+	case user != "" && host != "":
+		return name + string(prefixUser) + user + string(prefixHost) + host
+	case user != "":
+		return name + string(prefixUser) + user
+	case host != "":
+		return name + string(prefixHost) + host
 	}
-	if len(p.Host) > 0 {
-		s = s + string(prefixHost) + p.Host
-	}
-	return
+	return name
 }
 
 // IsHostmask returns true if this prefix looks like a user hostmask.
@@ -296,18 +328,18 @@ func (p *Prefix) IsServer() bool {
 }
 
 // writeTo is an utility function to write the prefix to the bytes.Buffer in Message.String().
-// CR, LF and NUL are removed.
+// It writes the same as String.
 func (p *Prefix) writeTo(buffer *bytes.Buffer) {
-	buffer.WriteString(unsafeStripper.Replace(p.Name))
-	if len(p.User) > 0 {
+	name, user, host := p.parts()
+	buffer.WriteString(name)
+	if len(user) > 0 {
 		buffer.WriteByte(prefixUser)
-		buffer.WriteString(unsafeStripper.Replace(p.User))
+		buffer.WriteString(user)
 	}
-	if len(p.Host) > 0 {
+	if len(host) > 0 {
 		buffer.WriteByte(prefixHost)
-		buffer.WriteString(unsafeStripper.Replace(p.Host))
+		buffer.WriteString(host)
 	}
-	return
 }
 
 // Message represents an IRC protocol message.
@@ -518,7 +550,8 @@ func (m *Message) Len() int {
 // them a separate limit of 8191 bytes, which this method does not enforce.
 //
 // CR, LF and NUL are removed, since they would end the line early or aren't
-// allowed (in tag values, CR and LF are escaped instead). Other invalid values,
+// allowed (in tag values, CR and LF are escaped instead). A tag whose key is
+// then empty, or the same as another key, is skipped. Other invalid values,
 // such as a middle parameter containing a space, are written as they are. Use
 // Validate to check a message before sending it.
 func (m *Message) Bytes() []byte {
@@ -600,9 +633,9 @@ func (m *Message) encode() ([]byte, int) {
 }
 
 // Validate checks that m can be sent as it is. Bytes and String never fail:
-// they remove CR, LF and NUL, skip tags with an empty key, cut the message at
-// the length limit, and write other invalid values as they are. So a message
-// that fails Validate may arrive changed or be misread.
+// they remove CR, LF and NUL, skip tags whose key is then empty or repeated,
+// cut the message at the length limit, and write other invalid values as they
+// are. So a message that fails Validate may arrive changed or be misread.
 //
 // The prefix must be split into its parts, as ParsePrefix does: a Name that
 // holds a whole "nick!user@host" is rejected.
