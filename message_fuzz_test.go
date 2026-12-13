@@ -169,6 +169,29 @@ func FuzzValidate(f *testing.F) {
 	})
 }
 
+// FuzzUpperASCII checks that upperASCII changes a-z to A-Z and keeps every
+// other byte.
+func FuzzUpperASCII(f *testing.F) {
+	for _, s := range []string{"", "privmsg", "PING", "ınfo", "ſtats", "\xffcmd", "a\x00z{`@["} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, s string) {
+		out := upperASCII(s)
+		if len(out) != len(s) {
+			t.Fatalf("%q -> %q changed length", s, out)
+		}
+		for i := 0; i < len(s); i++ {
+			want := s[i]
+			if 'a' <= want && want <= 'z' {
+				want -= 'a' - 'A'
+			}
+			if out[i] != want {
+				t.Fatalf("%q -> %q: byte %d is %q, want %q", s, out, i, out[i], want)
+			}
+		}
+	})
+}
+
 // FuzzCut checks the length limit on a long last param: the output is at most
 // maxLength bytes and at most 3 fewer, and valid UTF-8 stays valid.
 func FuzzCut(f *testing.F) {

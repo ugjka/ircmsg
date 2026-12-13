@@ -682,6 +682,19 @@ func TestParseMessage_Spaces(t *testing.T) {
 	})
 }
 
+// TestParseMessage_Command checks that only ASCII letters in the command are
+// uppercased. strings.ToUpper would turn the first two into the real commands
+// INFO and STATS, and replace the invalid byte in the third.
+func TestParseMessage_Command(t *testing.T) {
+	checkParse(t, []parseTest{
+		{raw: "ınfo x", parsed: &Message{Command: "ıNFO", Params: []string{"x"}}},   // dotless i
+		{raw: "ſtats x", parsed: &Message{Command: "ſTATS", Params: []string{"x"}}}, // long s
+		{raw: "\xffcmd x", parsed: &Message{Command: "\xffCMD", Params: []string{"x"}}},
+		{raw: "PrivMsg #a :hi", parsed: &Message{Command: "PRIVMSG", Params: []string{"#a", "hi"}}},
+		{raw: "001 me", parsed: &Message{Command: "001", Params: []string{"me"}}},
+	})
+}
+
 func TestTags_Escaping(t *testing.T) {
 	// Values are escaped on output.
 	if s := (Tags{"k": "a; b\\"}).String(); s != `@k=a\:\sb\\` {

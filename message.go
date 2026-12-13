@@ -373,9 +373,31 @@ func splitParams(s string) (params []string) {
 	return params
 }
 
+// upperASCII returns s with the ASCII letters a-z in upper case and every other
+// byte unchanged. strings.ToUpper follows Unicode rules instead, which can turn
+// an invalid command into a real one ("ınfo" into "INFO") and replaces bytes
+// that aren't valid UTF-8.
+func upperASCII(s string) string {
+	for i := 0; i < len(s); i++ {
+		if 'a' <= s[i] && s[i] <= 'z' {
+			b := []byte(s)
+			for ; i < len(b); i++ {
+				if 'a' <= b[i] && b[i] <= 'z' {
+					b[i] -= 'a' - 'A'
+				}
+			}
+			return string(b)
+		}
+	}
+	return s
+}
+
 // ParseMessage takes a string and attempts to create a Message struct.
 // Returns nil if the Message is invalid. Tags with an empty key don't make it
 // invalid: they are skipped, and Tags is nil if none are left.
+//
+// The command is returned in upper case. Only the ASCII letters a-z are
+// changed, so other bytes, including any that aren't valid UTF-8, are kept.
 func ParseMessage(raw string) (m *Message) {
 
 	// Ignore empty messages, and any spaces before the message.
@@ -440,9 +462,9 @@ func ParseMessage(raw string) (m *Message) {
 
 	// Extract command
 	if j > i {
-		m.Command = strings.ToUpper(raw[i:j])
+		m.Command = upperASCII(raw[i:j])
 	} else {
-		m.Command = strings.ToUpper(raw[i:])
+		m.Command = upperASCII(raw[i:])
 
 		// We're done here!
 		return m
